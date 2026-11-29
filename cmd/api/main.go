@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/config"
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
@@ -38,6 +39,20 @@ func main() {
 	}
 	defer database.Close()
 
+	// Parse JWT TTLs
+	accessTokenTTL, err := time.ParseDuration(cfg.JWT.AccessTokenTTL)
+	if err != nil {
+		log.Fatalf("Invalid JWT_ACCESS_TOKEN_TTL: %v", err)
+	}
+
+	refreshTokenTTL, err := time.ParseDuration(cfg.JWT.RefreshTokenTTL)
+	if err != nil {
+		log.Fatalf("Invalid JWT_REFRESH_TOKEN_TTL: %v", err)
+	}
+
+	// Initialize token manager
+	tokenManager := auth.NewTokenManager(cfg.JWT.Secret, accessTokenTTL, refreshTokenTTL)
+
 	// Initialize server
 	app := fiber.New(fiber.Config{
 		AppName: "Attendance System API v1",
@@ -52,8 +67,8 @@ func main() {
 		return nil
 	})
 
-	// Register routes with database
-	server.SetupRoutes(app, database)
+	// Register routes with database and token manager
+	server.SetupRoutes(app, database, tokenManager)
 
 	// Start server in a goroutine
 	go func() {

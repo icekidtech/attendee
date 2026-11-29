@@ -5,10 +5,11 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
 )
 
-func SetupRoutes(app *fiber.App, database *db.DB) {
+func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager) {
 	// Middleware
 	app.Use(recover.New())
 	app.Use(logger.New())
@@ -25,14 +26,15 @@ func SetupRoutes(app *fiber.App, database *db.DB) {
 	// API v1 routes
 	api := app.Group("/api/v1")
 
-	// Auth routes (placeholder)
-	auth := api.Group("/auth")
-	auth.Post("/signup", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{"message": "signup endpoint"})
-	})
-	auth.Post("/login", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{"message": "login endpoint"})
-	})
+	// Auth routes (public)
+	authRoutes(api, database, tokenManager)
+
+	// Protected routes
+	protected := api.Group("")
+	protected.Use(auth.AuthMiddleware(tokenManager))
+
+	// User routes (protected)
+	userRoutes(protected, database)
 }
 
 func healthHandler(c *fiber.Ctx) error {

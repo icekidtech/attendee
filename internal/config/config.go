@@ -22,7 +22,9 @@ type DatabaseConfig struct {
 }
 
 type JWTConfig struct {
-	Secret string
+	Secret          string
+	AccessTokenTTL  string
+	RefreshTokenTTL string
 }
 
 func Load() *Config {
@@ -38,7 +40,9 @@ func Load() *Config {
 			SSLMode:  os.Getenv("DB_SSLMODE"),
 		},
 		JWT: JWTConfig{
-			Secret: os.Getenv("JWT_SECRET"),
+			Secret:          os.Getenv("JWT_SECRET"),
+			AccessTokenTTL:  os.Getenv("JWT_ACCESS_TOKEN_TTL"),
+			RefreshTokenTTL: os.Getenv("JWT_REFRESH_TOKEN_TTL"),
 		},
 	}
 }
