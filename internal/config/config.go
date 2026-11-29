@@ -27,41 +27,31 @@ type JWTConfig struct {
 
 func Load() *Config {
 	return &Config{
-		Port: getEnv("PORT", ""),
-		Env:  getEnv("ENV", ""),
+		Port: os.Getenv("PORT"),
+		Env:  os.Getenv("ENV"),
 		Database: DatabaseConfig{
-			Host:     getEnv("DB_HOST", ""),
-			Port:     getEnv("DB_PORT", ""),
-			User:     getEnv("DB_USER", ""),
-			Password: getEnv("DB_PASSWORD", ""),
-			Name:     getEnv("DB_NAME", ""),
-			SSLMode:  getEnv("DB_SSLMODE", ""),
+			Host:     os.Getenv("DB_HOST"),
+			Port:     os.Getenv("DB_PORT"),
+			User:     os.Getenv("DB_USER"),
+			Password: os.Getenv("DB_PASSWORD"),
+			Name:     os.Getenv("DB_NAME"),
+			SSLMode:  os.Getenv("DB_SSLMODE"),
 		},
 		JWT: JWTConfig{
-			Secret: getEnv("JWT_SECRET", ""),
+			Secret: os.Getenv("JWT_SECRET"),
 		},
 	}
 }
 
-func getEnv(key, defaultVal string) string {
-	if value, exists := os.LookupEnv(key); exists {
-		return value
-	}
-	return defaultVal
-}
-
-func getEnvInt(key string, defaultVal int) int {
-	valStr := getEnv(key, "")
+func GetEnvInt(key string) int {
+	valStr := os.Getenv(key)
 	if val, err := strconv.Atoi(valStr); err == nil {
 		return val
 	}
-	return defaultVal
+	return 0
 }
 
-func getEnvBool(key string, defaultVal bool) bool {
-	val := getEnv(key, "")
-	if val == "" {
-		return defaultVal
-	}
+func GetEnvBool(key string) bool {
+	val := os.Getenv(key)
 	return val == "true" || val == "1" || val == "yes"
 }
