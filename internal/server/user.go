@@ -8,14 +8,15 @@ import (
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/models"
+	"github.com/icekidtech/attendee/internal/validation"
 )
 
 type UpdateBioRequest struct {
-	Phone        *string `json:"phone"`
-	FacultyID    *string `json:"faculty_id"`
-	DepartmentID *string `json:"department_id"`
-	Level        *int    `json:"level"`
-	PictureURL   *string `json:"picture_url"`
+	Phone        *string `json:"phone" validate:"omitempty,max=20"`
+	FacultyID    *string `json:"faculty_id" validate:"omitempty,uuid"`
+	DepartmentID *string `json:"department_id" validate:"omitempty,uuid"`
+	Level        *int    `json:"level" validate:"omitempty,min=1,max=7"`
+	PictureURL   *string `json:"picture_url" validate:"omitempty,url"`
 }
 
 func userRoutes(router fiber.Router, database *db.DB) {
@@ -83,6 +84,12 @@ func handleUpdateBio(database *db.DB) fiber.Handler {
 
 		if err := c.BodyParser(&req); err != nil {
 			return errors.BadRequest("invalid request body", nil)
+		}
+
+		// Validate request
+		validationErrors, _ := validation.ValidateStruct(req)
+		if len(validationErrors) > 0 {
+			return errors.ValidationError("validation failed", validationErrors)
 		}
 
 		// Check if profile exists

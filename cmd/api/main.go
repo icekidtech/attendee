@@ -40,12 +40,12 @@ func main() {
 	defer database.Close()
 
 	// Parse JWT TTLs
-	accessTokenTTL, err := time.ParseDuration(cfg.JWT.AccessTokenTTL)
+	accessTokenTTL, err := config.ParseDuration(cfg.JWT.AccessTokenTTL)
 	if err != nil {
 		log.Fatalf("Invalid JWT_ACCESS_TOKEN_TTL: %v", err)
 	}
 
-	refreshTokenTTL, err := time.ParseDuration(cfg.JWT.RefreshTokenTTL)
+	refreshTokenTTL, err := config.ParseDuration(cfg.JWT.RefreshTokenTTL)
 	if err != nil {
 		log.Fatalf("Invalid JWT_REFRESH_TOKEN_TTL: %v", err)
 	}

@@ -8,15 +8,16 @@ import (
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/models"
+	"github.com/icekidtech/attendee/internal/validation"
 )
 
 type SignupRequest struct {
-	FirstName string `json:"first_name" validate:"required,min=2"`
-	LastName  string `json:"last_name" validate:"required,min=2"`
-	OtherNames *string `json:"other_names"`
-	Email     string `json:"email" validate:"required,email"`
-	Password  string `json:"password" validate:"required,min=8"`
-	MatricNo  *string `json:"matric_no"`
+	FirstName  string  `json:"first_name" validate:"required,min=2,max=100"`
+	LastName   string  `json:"last_name" validate:"required,min=2,max=100"`
+	OtherNames *string `json:"other_names" validate:"omitempty,max=100"`
+	Email      string  `json:"email" validate:"required,email"`
+	Password   string  `json:"password" validate:"required,min=8,max=128"`
+	MatricNo   *string `json:"matric_no" validate:"omitempty,max=50"`
 }
 
 type LoginRequest struct {
@@ -44,13 +45,10 @@ func handleSignup(database *db.DB, tokenManager *auth.TokenManager) fiber.Handle
 			return errors.BadRequest("invalid request body", nil)
 		}
 
-		// Validation
-		if req.FirstName == "" || req.LastName == "" || req.Email == "" || req.Password == "" {
-			return errors.ValidationError("missing required fields", nil)
-		}
-
-		if len(req.Password) < 8 {
-			return errors.ValidationError("password must be at least 8 characters", nil)
+		// Validate request
+		validationErrors, _ := validation.ValidateStruct(req)
+		if len(validationErrors) > 0 {
+			return errors.ValidationError("validation failed", validationErrors)
 		}
 
 		// Check if user already exists
@@ -114,8 +112,10 @@ func handleLogin(database *db.DB, tokenManager *auth.TokenManager) fiber.Handler
 			return errors.BadRequest("invalid request body", nil)
 		}
 
-		if req.Email == "" || req.Password == "" {
-			return errors.ValidationError("email and password required", nil)
+		// Validate request
+		validationErrors, _ := validation.ValidateStruct(req)
+		if len(validationErrors) > 0 {
+			return errors.ValidationError("validation failed", validationErrors)
 		}
 
 		// Fetch user by email
@@ -165,8 +165,10 @@ func handleRefresh(database *db.DB, tokenManager *auth.TokenManager) fiber.Handl
 			return errors.BadRequest("invalid request body", nil)
 		}
 
-		if req.RefreshToken == "" {
-			return errors.ValidationError("refresh_token required", nil)
+		// Validate request
+		validationErrors, _ := validation.ValidateStruct(req)
+		if len(validationErrors) > 0 {
+			return errors.ValidationError("validation failed", validationErrors)
 		}
 
 		// Verify refresh token
