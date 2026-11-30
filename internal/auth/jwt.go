@@ -9,16 +9,16 @@ import (
 )
 
 type Claims struct {
-	UserID string         `json:"user_id"`
-	Email  string         `json:"email"`
+	UserID string          `json:"user_id"`
+	Email  string          `json:"email"`
 	Role   models.UserRole `json:"role"`
 	jwt.RegisteredClaims
 }
 
 type TokenManager struct {
-	jwtSecret        string
-	accessTokenTTL   time.Duration
-	refreshTokenTTL  time.Duration
+	jwtSecret       string
+	accessTokenTTL  time.Duration
+	refreshTokenTTL time.Duration
 }
 
 func NewTokenManager(jwtSecret string, accessTokenTTL, refreshTokenTTL time.Duration) *TokenManager {

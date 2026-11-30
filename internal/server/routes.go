@@ -34,6 +34,9 @@ func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManage
 	protected := api.Group("")
 	protected.Use(auth.AuthMiddleware(tokenManager))
 
+	// Admin routes (Super Admin only)
+	adminRoutes(protected, database)
+
 	// User routes (protected)
 	userRoutes(protected, database)
 }

@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	ContextUser     = "user"
-	ContextClaims   = "claims"
-	AuthHeaderKey   = "Authorization"
-	BearerScheme    = "Bearer"
+	ContextUser   = "user"
+	ContextClaims = "claims"
+	AuthHeaderKey = "Authorization"
+	BearerScheme  = "Bearer"
 )
 
 func AuthMiddleware(tm *TokenManager) fiber.Handler {
@@ -67,4 +67,12 @@ func GetUserIDFromContext(c *fiber.Ctx) string {
 		return ""
 	}
 	return claims.UserID
+}
+
+func GetRoleFromContext(c *fiber.Ctx) models.UserRole {
+	claims := GetClaimsFromContext(c)
+	if claims == nil {
+		return ""
+	}
+	return claims.Role
 }

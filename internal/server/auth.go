@@ -67,7 +67,7 @@ func handleSignup(database *db.DB, tokenManager *auth.TokenManager) fiber.Handle
 		// Hash password
 		passwordHash := auth.HashPassword(req.Password)
 
-		// Create user
+		// Create user with STUDENT role
 		user := &models.User{
 			FirstName:    req.FirstName,
 			LastName:     req.LastName,

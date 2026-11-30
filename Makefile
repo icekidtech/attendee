@@ -1,4 +1,4 @@
-.PHONY: help build run dev migrate-up migrate-down migrate-status sqlc-gen deps test clean
+.PHONY: help build run dev migrate-up migrate-down migrate-status sqlc-gen deps test clean seed
 
 help:
 	@echo "Available commands:"
@@ -9,6 +9,7 @@ help:
 	@echo "  make migrate-up        - Run migrations (requires .env)"
 	@echo "  make migrate-down      - Rollback migrations (requires .env)"
 	@echo "  make migrate-status    - Show migration status (requires .env)"
+	@echo "  make seed              - Create initial Super Admin account"
 	@echo "  make sqlc-gen          - Generate SQLC code"
 	@echo "  make test              - Run tests"
 	@echo "  make clean             - Clean build artifacts"
@@ -36,6 +37,9 @@ migrate-down:
 
 migrate-status:
 	@bash -c 'set -a; source .env; set +a; PGPASSWORD=$$DB_PASSWORD psql -h $$DB_HOST -U $$DB_USER -d $$DB_NAME -c "SELECT table_name FROM information_schema.tables WHERE table_schema = '\''public'\''"'
+
+seed:
+	go run ./cmd/seed/main.go
 
 sqlc-gen:
 	sqlc generate
