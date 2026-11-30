@@ -3,16 +3,17 @@ package server
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
-	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
+	applogger "github.com/icekidtech/attendee/internal/logger"
 )
 
 func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager) {
 	// Middleware
 	app.Use(recover.New())
-	app.Use(logger.New())
+	app.Use(applogger.RequestIDMiddleware())
+	app.Use(applogger.HTTPMiddleware())
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
 		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",

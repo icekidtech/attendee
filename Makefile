@@ -1,4 +1,4 @@
-.PHONY: help build run dev migrate-up migrate-down sqlc-gen deps test clean
+.PHONY: help build run dev migrate-up migrate-down migrate-status sqlc-gen deps test clean
 
 help:
 	@echo "Available commands:"
@@ -28,28 +28,14 @@ dev: deps
 	air
 
 migrate-up:
-	@test -n "$(DB_HOST)" || (echo "Error: DB_HOST not set in .env"; exit 1)
-	@test -n "$(DB_PORT)" || (echo "Error: DB_PORT not set in .env"; exit 1)
-	@test -n "$(DB_USER)" || (echo "Error: DB_USER not set in .env"; exit 1)
-	@test -n "$(DB_PASSWORD)" || (echo "Error: DB_PASSWORD not set in .env"; exit 1)
-	@test -n "$(DB_NAME)" || (echo "Error: DB_NAME not set in .env"; exit 1)
-	migrate -path db/migrations -database "postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable" up
+	@bash -c 'set -a; source .env; set +a; PGPASSWORD=$$DB_PASSWORD psql -h $$DB_HOST -U $$DB_USER -d $$DB_NAME -f db/migrations/001_init.sql'
 
 migrate-down:
-	@test -n "$(DB_HOST)" || (echo "Error: DB_HOST not set in .env"; exit 1)
-	@test -n "$(DB_PORT)" || (echo "Error: DB_PORT not set in .env"; exit 1)
-	@test -n "$(DB_USER)" || (echo "Error: DB_USER not set in .env"; exit 1)
-	@test -n "$(DB_PASSWORD)" || (echo "Error: DB_PASSWORD not set in .env"; exit 1)
-	@test -n "$(DB_NAME)" || (echo "Error: DB_NAME not set in .env"; exit 1)
-	migrate -path db/migrations -database "postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable" down
+	@echo "Warning: Rollback must be done manually or implement DOWN migration"
+	@echo "Current migration: 001_init.sql"
 
 migrate-status:
-	@test -n "$(DB_HOST)" || (echo "Error: DB_HOST not set in .env"; exit 1)
-	@test -n "$(DB_PORT)" || (echo "Error: DB_PORT not set in .env"; exit 1)
-	@test -n "$(DB_USER)" || (echo "Error: DB_USER not set in .env"; exit 1)
-	@test -n "$(DB_PASSWORD)" || (echo "Error: DB_PASSWORD not set in .env"; exit 1)
-	@test -n "$(DB_NAME)" || (echo "Error: DB_NAME not set in .env"; exit 1)
-	migrate -path db/migrations -database "postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable" version
+	@bash -c 'set -a; source .env; set +a; PGPASSWORD=$$DB_PASSWORD psql -h $$DB_HOST -U $$DB_USER -d $$DB_NAME -c "SELECT table_name FROM information_schema.tables WHERE table_schema = '\''public'\''"'
 
 sqlc-gen:
 	sqlc generate

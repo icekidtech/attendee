@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,6 +13,7 @@ import (
 	"github.com/icekidtech/attendee/internal/config"
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
+	"github.com/icekidtech/attendee/internal/logger"
 	"github.com/icekidtech/attendee/internal/server"
 	"github.com/joho/godotenv"
 )
@@ -25,6 +25,16 @@ func main() {
 	// Load configuration
 	cfg := config.Load()
 
+	// Initialize logger
+	isDev := cfg.Env == "development"
+	if err := logger.Init(isDev); err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to initialize logger: %v\n", err)
+		os.Exit(1)
+	}
+	defer logger.Get().Info("Server shutdown complete")
+
+	logger.Info("Application starting", "environment", cfg.Env, "port", cfg.Port)
+
 	// Connect to database
 	database, err := db.New(
 		cfg.Database.Host,
@@ -35,20 +45,22 @@ func main() {
 		cfg.Database.SSLMode,
 	)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		logger.Fatal("Failed to connect to database", "error", err.Error())
 	}
 	defer database.Close()
+	logger.Info("Database connected")
 
 	// Parse JWT TTLs
 	accessTokenTTL, err := config.ParseDuration(cfg.JWT.AccessTokenTTL)
 	if err != nil {
-		log.Fatalf("Invalid JWT_ACCESS_TOKEN_TTL: %v", err)
+		logger.Fatal("Invalid JWT_ACCESS_TOKEN_TTL", "error", err.Error())
 	}
 
 	refreshTokenTTL, err := config.ParseDuration(cfg.JWT.RefreshTokenTTL)
 	if err != nil {
-		log.Fatalf("Invalid JWT_REFRESH_TOKEN_TTL: %v", err)
+		logger.Fatal("Invalid JWT_REFRESH_TOKEN_TTL", "error", err.Error())
 	}
+	logger.Debug("JWT tokens configured", "access_ttl", accessTokenTTL.String(), "refresh_ttl", refreshTokenTTL.String())
 
 	// Initialize token manager
 	tokenManager := auth.NewTokenManager(cfg.JWT.Secret, accessTokenTTL, refreshTokenTTL)
@@ -73,9 +85,9 @@ func main() {
 	// Start server in a goroutine
 	go func() {
 		addr := fmt.Sprintf(":%s", cfg.Port)
-		log.Printf("Starting server on http://localhost%s", addr)
+		logger.Info("Starting server", "address", addr)
 		if err := app.Listen(addr); err != nil {
-			log.Printf("Server error: %v", err)
+			logger.Error("Server error", "error", err.Error())
 		}
 	}()
 
@@ -84,12 +96,11 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	log.Println("Shutting down server...")
+	logger.Info("Shutting down server")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	if err := app.ShutdownWithContext(ctx); err != nil {
-		log.Printf("Server forced to shutdown: %v", err)
+		logger.Error("Server shutdown error", "error", err.Error())
 	}
-	log.Println("Server exited")
 }
