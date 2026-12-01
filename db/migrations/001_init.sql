@@ -1,4 +1,3 @@
--- +migrate Up
 -- Create extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "citext";
@@ -205,33 +204,3 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   dirty BOOLEAN NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- +migrate Down
--- Drop triggers
-DROP TRIGGER IF EXISTS activity_ledger_immutable ON activity_ledger;
-DROP TRIGGER IF EXISTS enrolment_ledger_immutable ON enrolment_ledger;
-DROP TRIGGER IF EXISTS attendance_ledger_immutable ON attendance_ledger;
-
--- Drop function
-DROP FUNCTION IF EXISTS forbid_ledger_mutation();
-
--- Drop tables in reverse order
-DROP TABLE IF EXISTS activity_ledger;
-DROP TABLE IF EXISTS attendance_ledger;
-DROP TABLE IF EXISTS attendance_sessions;
-DROP TABLE IF EXISTS enrolment_ledger;
-DROP TABLE IF EXISTS classes;
-DROP TABLE IF EXISTS venues;
-DROP TABLE IF EXISTS courses;
-DROP TABLE IF EXISTS departments;
-DROP TABLE IF EXISTS faculties;
-DROP TABLE IF EXISTS profiles;
-DROP TABLE IF EXISTS users;
-DROP TABLE IF EXISTS schema_migrations;
-
--- Drop types
-DROP TYPE IF EXISTS user_role;
-
--- Drop extensions
-DROP EXTENSION IF EXISTS citext;
-DROP EXTENSION IF EXISTS "uuid-ossp";

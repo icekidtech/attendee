@@ -29,7 +29,7 @@ dev: deps
 	air
 
 migrate-up:
-	@bash -c 'set -a; source .env; set +a; PGPASSWORD=$$DB_PASSWORD psql -h $$DB_HOST -U $$DB_USER -d $$DB_NAME -f db/migrations/001_init.sql'
+	@bash -c 'set -a; source .env; set +a; for file in $$(ls -1 db/migrations/*.sql | sort); do echo "Running $$file..."; PGPASSWORD=$$DB_PASSWORD psql -h $$DB_HOST -U $$DB_USER -d $$DB_NAME -f $$file || exit 1; done'
 
 migrate-down:
 	@echo "Warning: Rollback must be done manually or implement DOWN migration"

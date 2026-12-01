@@ -1,4 +1,3 @@
--- +migrate Up
 -- RBAC Tables (Role-Based Access Control)
 
 -- Roles table
@@ -32,8 +31,3 @@ CREATE TABLE role_permissions (
 
 CREATE INDEX idx_role_permissions_role ON role_permissions(role_id);
 CREATE INDEX idx_role_permissions_permission ON role_permissions(permission_id);
-
--- +migrate Down
-DROP TABLE IF EXISTS role_permissions;
-DROP TABLE IF EXISTS permissions;
-DROP TABLE IF EXISTS roles;
