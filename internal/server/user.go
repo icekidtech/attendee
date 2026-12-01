@@ -11,17 +11,14 @@ import (
 	"github.com/icekidtech/attendee/internal/validation"
 )
 
-type UpdateBioRequest struct {
-	Phone        *string `json:"phone" validate:"omitempty,max=20"`
-	FacultyID    *string `json:"faculty_id" validate:"omitempty,uuid"`
-	DepartmentID *string `json:"department_id" validate:"omitempty,uuid"`
-	Level        *int    `json:"level" validate:"omitempty,min=1,max=7"`
-	PictureURL   *string `json:"picture_url" validate:"omitempty,url"`
+type UpdateProfileRequest struct {
+	Email *string `json:"email" validate:"omitempty,email"`
+	Phone *string `json:"phone" validate:"omitempty,max=20"`
 }
 
 func userRoutes(router fiber.Router, database *db.DB) {
 	router.Get("/me", handleGetCurrentUser(database))
-	router.Put("/me/bio", handleUpdateBio(database))
+	router.Put("/me", handleUpdateProfile(database))
 }
 
 func handleGetCurrentUser(database *db.DB) fiber.Handler {
@@ -73,14 +70,14 @@ func handleGetCurrentUser(database *db.DB) fiber.Handler {
 	}
 }
 
-func handleUpdateBio(database *db.DB) fiber.Handler {
+func handleUpdateProfile(database *db.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		userID := auth.GetUserIDFromContext(c)
 		if userID == "" {
 			return errors.Unauthorized("invalid token")
 		}
 
-		var req UpdateBioRequest
+		var req UpdateProfileRequest
 
 		if err := c.BodyParser(&req); err != nil {
 			return errors.BadRequest("invalid request body", nil)
@@ -92,50 +89,67 @@ func handleUpdateBio(database *db.DB) fiber.Handler {
 			return errors.ValidationError("validation failed", validationErrors)
 		}
 
-		// Check if profile exists
-		var profileExists bool
-		err := database.QueryRow(
-			"SELECT EXISTS(SELECT 1 FROM profiles WHERE user_id = $1)",
-			userID,
-		).Scan(&profileExists)
+		// Update email if provided (check for uniqueness)
+		if req.Email != nil {
+			var existingEmail string
+			emailErr := database.QueryRow(
+				"SELECT email FROM users WHERE email = $1 AND id != $2",
+				*req.Email, userID,
+			).Scan(&existingEmail)
 
-		if err != nil {
-			return errors.DatabaseError("failed to check profile existence")
+			if emailErr == nil {
+				return errors.Conflict("email already in use", nil)
+			} else if emailErr != sql.ErrNoRows {
+				return errors.DatabaseError("failed to check email uniqueness")
+			}
+
+			_, emailErr = database.Exec(
+				"UPDATE users SET email = $1, updated_at = now() WHERE id = $2",
+				*req.Email, userID,
+			)
+
+			if emailErr != nil {
+				return errors.DatabaseError("failed to update email")
+			}
 		}
 
-		if profileExists {
-			// Update existing profile
-			_, err = database.Exec(
-				`UPDATE profiles SET phone = COALESCE($1, phone),
-				faculty_id = COALESCE($2, faculty_id),
-				department_id = COALESCE($3, department_id),
-				level = COALESCE($4, level),
-				picture_url = COALESCE($5, picture_url),
-				completed_at = now(),
-				updated_at = now()
-				WHERE user_id = $6`,
-				req.Phone, req.FacultyID, req.DepartmentID, req.Level, req.PictureURL, userID,
-			)
+		// Update phone in profile
+		if req.Phone != nil {
+			// Check if profile exists
+			var profileExists bool
+			profileErr := database.QueryRow(
+				"SELECT EXISTS(SELECT 1 FROM profiles WHERE user_id = $1)",
+				userID,
+			).Scan(&profileExists)
 
-			if err != nil {
-				return errors.DatabaseError("failed to update profile")
+			if profileErr != nil {
+				return errors.DatabaseError("failed to check profile existence")
 			}
-		} else {
-			// Create new profile
-			_, err = database.Exec(
-				`INSERT INTO profiles (user_id, phone, faculty_id, department_id, level, picture_url, completed_at)
-				VALUES ($1, $2, $3, $4, $5, $6, now())`,
-				userID, req.Phone, req.FacultyID, req.DepartmentID, req.Level, req.PictureURL,
-			)
 
-			if err != nil {
-				return errors.DatabaseError("failed to create profile")
+			if profileExists {
+				_, profileErr = database.Exec(
+					"UPDATE profiles SET phone = $1, updated_at = now() WHERE user_id = $2",
+					*req.Phone, userID,
+				)
+
+				if profileErr != nil {
+					return errors.DatabaseError("failed to update phone")
+				}
+			} else {
+				_, profileErr = database.Exec(
+					"INSERT INTO profiles (user_id, phone) VALUES ($1, $2)",
+					userID, *req.Phone,
+				)
+
+				if profileErr != nil {
+					return errors.DatabaseError("failed to create profile")
+				}
 			}
 		}
 
 		// Fetch and return updated user with profile
 		user := &models.User{}
-		err = database.QueryRow(
+		err := database.QueryRow(
 			`SELECT id, role, first_name, last_name, other_names, email, matric_no, is_active, created_at, updated_at
 			FROM users WHERE id = $1`,
 			userID,

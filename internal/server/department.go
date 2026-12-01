@@ -12,23 +12,26 @@ import (
 )
 
 type CreateDepartmentRequest struct {
-	FacultyID string `json:"faculty_id" validate:"required,uuid"`
-	Name      string `json:"name" validate:"required,min=2,max=200"`
+	FacultyID    string `json:"faculty_id" validate:"required,uuid"`
+	Name         string `json:"name" validate:"required,min=2,max=200"`
+	YearsOfStudy int    `json:"years_of_study" validate:"required,min=1,max=10"`
 }
 
 type UpdateDepartmentRequest struct {
-	Name       string  `json:"name" validate:"required,min=2,max=200"`
-	HodUserID  *string `json:"hod_user_id" validate:"omitempty,uuid"`
+	Name         string  `json:"name" validate:"required,min=2,max=200"`
+	HodUserID    *string `json:"hod_user_id" validate:"omitempty,uuid"`
+	YearsOfStudy *int    `json:"years_of_study" validate:"omitempty,min=1,max=10"`
 }
 
 type DepartmentResponse struct {
-	ID         string  `json:"id"`
-	FacultyID  string  `json:"faculty_id"`
-	Name       string  `json:"name"`
-	HodUserID  *string `json:"hod_user_id,omitempty"`
-	HodName    *string `json:"hod_name,omitempty"`
-	CreatedAt  string  `json:"created_at"`
-	UpdatedAt  string  `json:"updated_at"`
+	ID           string  `json:"id"`
+	FacultyID    string  `json:"faculty_id"`
+	Name         string  `json:"name"`
+	HodUserID    *string `json:"hod_user_id,omitempty"`
+	HodName      *string `json:"hod_name,omitempty"`
+	YearsOfStudy int     `json:"years_of_study"`
+	CreatedAt    string  `json:"created_at"`
+	UpdatedAt    string  `json:"updated_at"`
 }
 
 func departmentRoutes(router fiber.Router, database *db.DB) {
@@ -48,7 +51,7 @@ func handleListDepartments(database *db.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		facultyID := c.Query("faculty_id", "")
 
-		query := `SELECT d.id, d.faculty_id, d.name, d.hod_user_id, 
+		query := `SELECT d.id, d.faculty_id, d.name, d.hod_user_id, d.years_of_study,
 				 CASE WHEN d.hod_user_id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) ELSE NULL END as hod_name,
 				 d.created_at, d.updated_at
 				 FROM departments d
@@ -73,7 +76,7 @@ func handleListDepartments(database *db.DB) fiber.Handler {
 
 		for rows.Next() {
 			var dept DepartmentResponse
-			err := rows.Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
+			err := rows.Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.YearsOfStudy, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
 			if err != nil {
 				return errors.DatabaseError("failed to parse department data")
 			}
@@ -97,14 +100,14 @@ func handleGetDepartment(database *db.DB) fiber.Handler {
 
 		var dept DepartmentResponse
 		err := database.QueryRow(
-			`SELECT d.id, d.faculty_id, d.name, d.hod_user_id,
+			`SELECT d.id, d.faculty_id, d.name, d.hod_user_id, d.years_of_study,
 			 CASE WHEN d.hod_user_id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) ELSE NULL END as hod_name,
 			 d.created_at, d.updated_at
 			 FROM departments d
 			 LEFT JOIN users u ON d.hod_user_id = u.id
 			 WHERE d.id = $1`,
 			departmentID,
-		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
+		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.YearsOfStudy, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
 
 		if err == sql.ErrNoRows {
 			return errors.NotFound("department not found")
@@ -159,11 +162,11 @@ func handleCreateDepartment(database *db.DB) fiber.Handler {
 		// Create department
 		var dept DepartmentResponse
 		err = database.QueryRow(
-			`INSERT INTO departments (faculty_id, name)
-			VALUES ($1, $2)
-			RETURNING id, faculty_id, name, hod_user_id, created_at, updated_at`,
-			req.FacultyID, req.Name,
-		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.CreatedAt, &dept.UpdatedAt)
+			`INSERT INTO departments (faculty_id, name, years_of_study)
+			VALUES ($1, $2, $3)
+			RETURNING id, faculty_id, name, hod_user_id, years_of_study, created_at, updated_at`,
+			req.FacultyID, req.Name, req.YearsOfStudy,
+		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.YearsOfStudy, &dept.CreatedAt, &dept.UpdatedAt)
 
 		if err != nil {
 			return errors.DatabaseError("failed to create department")
@@ -200,10 +203,11 @@ func handleUpdateDepartment(database *db.DB) fiber.Handler {
 		// Check if department exists
 		var currentName string
 		var currentFacultyID string
+		var currentYearsOfStudy int
 		err := database.QueryRow(
-			"SELECT name, faculty_id FROM departments WHERE id = $1",
+			"SELECT name, faculty_id, years_of_study FROM departments WHERE id = $1",
 			departmentID,
-		).Scan(&currentName, &currentFacultyID)
+		).Scan(&currentName, &currentFacultyID, &currentYearsOfStudy)
 
 		if err == sql.ErrNoRows {
 			return errors.NotFound("department not found")
@@ -245,11 +249,17 @@ func handleUpdateDepartment(database *db.DB) fiber.Handler {
 			}
 		}
 
+		// Update years_of_study only if provided and user has permission
+		yearsOfStudy := currentYearsOfStudy
+		if req.YearsOfStudy != nil {
+			yearsOfStudy = *req.YearsOfStudy
+		}
+
 		// Update department
 		result, err := database.Exec(
-			`UPDATE departments SET name = $1, hod_user_id = $2, updated_at = now()
-			WHERE id = $3`,
-			req.Name, req.HodUserID, departmentID,
+			`UPDATE departments SET name = $1, hod_user_id = $2, years_of_study = $3, updated_at = now()
+			WHERE id = $4`,
+			req.Name, req.HodUserID, yearsOfStudy, departmentID,
 		)
 
 		if err != nil {
@@ -272,14 +282,14 @@ func handleUpdateDepartment(database *db.DB) fiber.Handler {
 		// Return updated department
 		var dept DepartmentResponse
 		_ = database.QueryRow(
-			`SELECT d.id, d.faculty_id, d.name, d.hod_user_id,
+			`SELECT d.id, d.faculty_id, d.name, d.hod_user_id, d.years_of_study,
 			 CASE WHEN d.hod_user_id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) ELSE NULL END as hod_name,
 			 d.created_at, d.updated_at
 			 FROM departments d
 			 LEFT JOIN users u ON d.hod_user_id = u.id
 			 WHERE d.id = $1`,
 			departmentID,
-		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
+		).Scan(&dept.ID, &dept.FacultyID, &dept.Name, &dept.HodUserID, &dept.YearsOfStudy, &dept.HodName, &dept.CreatedAt, &dept.UpdatedAt)
 
 		return c.JSON(dept)
 	}

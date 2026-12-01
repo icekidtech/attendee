@@ -78,10 +78,7 @@ func main() {
 
 	// Initialize email sender
 	emailSender := email.New(
-		cfg.Email.Host,
-		cfg.Email.Port,
-		cfg.Email.Email,
-		cfg.Email.Password,
+		cfg.Email.ApiKey,
 		cfg.Email.From,
 	)
 

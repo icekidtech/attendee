@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/icekidtech/attendee/internal/auth"
@@ -88,11 +89,11 @@ func handleSignup(database *db.DB, tokenManager *auth.TokenManager, emailSender 
 		}
 
 		err = database.QueryRow(
-			`INSERT INTO users (role, first_name, last_name, other_names, email, password_hash, matric_no, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			`INSERT INTO users (role, first_name, last_name, other_names, email, password_hash, matric_no, is_active, enrollment_year)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id, created_at, updated_at`,
 			user.Role, user.FirstName, user.LastName, user.OtherNames,
-			user.Email, user.PasswordHash, user.MatricNo, user.IsActive,
+			user.Email, user.PasswordHash, user.MatricNo, user.IsActive, time.Now().Year(),
 		).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
 
 		if err != nil {

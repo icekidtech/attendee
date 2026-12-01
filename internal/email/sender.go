@@ -2,8 +2,10 @@ package email
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
-	"net/smtp"
+	"io"
+	"net/http"
 	"os"
 	"text/template"
 	"time"
@@ -12,11 +14,8 @@ import (
 )
 
 type EmailSender struct {
-	host     string
-	port     string
-	email    string
-	password string
-	from     string
+	apiKey string
+	from   string
 }
 
 type WelcomeData struct {
@@ -30,21 +29,34 @@ type WelcomeData struct {
 }
 
 type PasswordResetData struct {
-	FirstName    string
-	LastName     string
-	Email        string
-	ResetURL     string
-	ExpiryHours  int
-	Year         int
+	FirstName   string
+	LastName    string
+	Email       string
+	ResetURL    string
+	ExpiryHours int
+	Year        int
 }
 
-func New(host, port, email, password, from string) *EmailSender {
+// Resend API request structure
+type ResendEmailRequest struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	Html    string `json:"html"`
+}
+
+// Resend API response structure
+type ResendEmailResponse struct {
+	Id    string `json:"id"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Error string `json:"message"`
+}
+
+func New(apiKey, from string) *EmailSender {
 	return &EmailSender{
-		host:     host,
-		port:     port,
-		email:    email,
-		password: password,
-		from:     from,
+		apiKey: apiKey,
+		from:   from,
 	}
 }
 
@@ -112,23 +124,59 @@ func (es *EmailSender) SendPasswordResetEmail(to string, data PasswordResetData)
 	return nil
 }
 
-// sendHTML sends HTML email
+// sendHTML sends HTML email via Resend API
 func (es *EmailSender) sendHTML(to, subject, htmlBody string) error {
-	auth := smtp.PlainAuth("", es.email, es.password, es.host)
-
-	msg := fmt.Sprintf("To: %s\r\n"+
-		"Subject: %s\r\n"+
-		"MIME-Version: 1.0\r\n"+
-		"Content-Type: text/html; charset=\"UTF-8\"\r\n"+
-		"From: %s\r\n"+
-		"\r\n"+
-		"%s", to, subject, es.from, htmlBody)
-
-	addr := fmt.Sprintf("%s:%s", es.host, es.port)
-	if err := smtp.SendMail(addr, auth, es.email, []string{to}, []byte(msg)); err != nil {
-		return fmt.Errorf("failed to send email: %w", err)
+	payload := ResendEmailRequest{
+		From:    es.from,
+		To:      to,
+		Subject: subject,
+		Html:    htmlBody,
 	}
 
+	jsonPayload, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	req, err := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewBuffer(jsonPayload))
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", es.apiKey))
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to send email request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	// Check response status
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		var resendResp ResendEmailResponse
+		if err := json.Unmarshal(body, &resendResp); err == nil && resendResp.Error != "" {
+			return fmt.Errorf("resend api error: %s", resendResp.Error)
+		}
+		return fmt.Errorf("resend api returned status %d", resp.StatusCode)
+	}
+
+	var resendResp ResendEmailResponse
+	if err := json.Unmarshal(body, &resendResp); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if resendResp.Id == "" {
+		return fmt.Errorf("no email id in response")
+	}
+
+	logger.Debug("Email sent via Resend", "email_id", resendResp.Id, "to", to)
 	return nil
 }
 

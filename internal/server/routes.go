@@ -54,6 +54,9 @@ func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManage
 
 	// User routes (protected)
 	userRoutes(protected, database)
+
+	// Session routes
+	sessionRoutes(protected, database)
 }
 
 func healthHandler(c *fiber.Ctx) error {

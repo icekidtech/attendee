@@ -29,12 +29,9 @@ type JWTConfig struct {
 }
 
 type EmailConfig struct {
-	Host     string
-	Port     string
-	Email    string
-	Password string
-	From     string
-	Enabled  string
+	ApiKey  string
+	From    string
+	Enabled string
 }
 
 func Load() *Config {
@@ -55,12 +52,9 @@ func Load() *Config {
 			RefreshTokenTTL: os.Getenv("JWT_REFRESH_TOKEN_TTL"),
 		},
 		Email: EmailConfig{
-			Host:     os.Getenv("MAIL_HOST"),
-			Port:     os.Getenv("MAIL_PORT"),
-			Email:    os.Getenv("MAIL_EMAIL"),
-			Password: os.Getenv("MAIL_PASSWORD"),
-			From:     os.Getenv("MAIL_FROM"),
-			Enabled:  os.Getenv("MAIL_ENABLED"),
+			ApiKey:  os.Getenv("RESEND_API_KEY"),
+			From:    os.Getenv("MAIL_FROM"),
+			Enabled: os.Getenv("MAIL_ENABLED"),
 		},
 	}
 }
