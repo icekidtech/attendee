@@ -43,7 +43,7 @@
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {"mode": "raw", "raw": "{\"first_name\": \"John\", \"last_name\": \"Doe\", \"other_names\": \"Michael\", \"email\": \"john.doe@example.com\", \"password\": \"SecurePass123\", \"matric_no\": \"CS/2021/0001\"}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/signup", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "signup"]},
-            "description": "Student signup endpoint - creates a new STUDENT account. No authentication required. Any user can self-register as a student. Returns user details and JWT tokens (access_token with 15m TTL and refresh_token with 7d TTL).\n\nParameters:\n- first_name (required): 2-100 characters\n- last_name (required): 2-100 characters\n- other_names (optional): 0-100 characters\n- email (required): valid email, must be unique\n- password (required): 8-128 characters\n- matric_no (optional): 0-50 characters, university ID\n\nSuccess Response: 201 Created\nError Codes: 409 Conflict (email exists), 422 Validation Error"
+            "description": "Student signup endpoint - creates a new STUDENT account. No authentication required. Any user can self-register as a student. Returns user details and JWT tokens (access_token with 15m TTL and refresh_token with 7d TTL). Sends welcome email after signup.\n\nParameters:\n- first_name (required): 2-100 characters\n- last_name (required): 2-100 characters\n- other_names (optional): 0-100 characters\n- email (required): valid email, must be unique\n- password (required): 8-128 characters\n- matric_no (optional): 0-50 characters, university ID\n\nSuccess Response: 201 Created\nError Codes: 409 Conflict (email exists), 422 Validation Error"
           },
           "response": []
         },
@@ -79,6 +79,39 @@
             "description": "Token refresh endpoint - exchanges a valid refresh token for a new access token. Use this when access_token expires. Works for both student and admin tokens. No Bearer authentication required, but the refresh_token must be valid and not expired.\n\nParameters:\n- refresh_token (required): valid refresh token from previous login/refresh\n\nSuccess Response: 200 OK with new tokens\nError Codes: 401 Unauthorized (invalid or expired refresh token), 422 Validation Error"
           },
           "response": []
+        },
+        {
+          "name": "Request Password Reset",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"email\": \"john.doe@example.com\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/password/request", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "request"]},
+            "description": "Request password reset - generates a reset token and sends reset link via email. Always returns 200 (even if email not found) for security. No authentication required.\n\nParameters:\n- email (required): registered email address\n\nSuccess Response: 200 OK (always, regardless of whether email exists)\nResponse includes reset token for verification"
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Reset Token",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"token\": \"your-reset-token-here\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/password/verify", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "verify"]},
+            "description": "Verify reset token - checks if reset token is valid and not expired. No authentication required.\n\nParameters:\n- token (required): reset token from password reset email\n\nSuccess Response: 200 OK with user info\nError Codes: 400 Bad Request (invalid or expired token), 401 Unauthorized"
+          },
+          "response": []
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"token\": \"your-reset-token-here\", \"new_password\": \"NewSecurePass123\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/password/reset", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "reset"]},
+            "description": "Reset password - completes password reset by updating password with valid reset token. No authentication required.\n\nParameters:\n- token (required): reset token from password reset email\n- new_password (required): 8-128 characters, new password\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (invalid/expired token or weak password), 422 Validation Error"
+          },
+          "response": []
         }
       ]
     },
@@ -86,6 +119,63 @@
       "name": "Admin",
       "description": "Admin-only endpoints for super admin access and administrative operations",
       "item": [
+        {
+          "name": "Sessions",
+          "description": "Super Admin only - manage academic sessions (create, list, activate, delete). Session activation auto-updates all student levels.",
+          "item": [
+            {
+              "name": "Create Session",
+              "request": {
+                "method": "POST",
+                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+                "body": {"mode": "raw", "raw": "{\"year\": 2024, \"semester\": 1, \"start_date\": \"2024-09-01T00:00:00Z\", \"end_date\": \"2024-12-31T23:59:59Z\"}"},
+                "url": {"raw": "{{base_url}}/api/v1/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions"]},
+                "description": "Create academic session - creates a new academic session for a year and semester. Requires SUPER_ADMIN role. Session starts inactive until activated.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nRequest Body:\n- year (required): 1900-2100, academic year\n- semester (required): 1 or 2, semester number\n- start_date (required): ISO 8601 timestamp, session start\n- end_date (required): ISO 8601 timestamp, session end (must be after start_date)\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request (invalid dates), 401 Unauthorized, 403 Forbidden, 409 Conflict (session exists), 422 Validation Error"
+              },
+              "response": []
+            },
+            {
+              "name": "List Sessions",
+              "request": {
+                "method": "GET",
+                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+                "url": {"raw": "{{base_url}}/api/v1/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions"]},
+                "description": "List all sessions - retrieves all academic sessions sorted by year and semester (newest first). Only SUPER_ADMIN can list all sessions.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nReturns: Array of session objects with total count\nError Codes: 401 Unauthorized, 403 Forbidden"
+              },
+              "response": []
+            },
+            {
+              "name": "Get Active Session",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {"raw": "{{base_url}}/api/v1/sessions/active", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", "active"]},
+                "description": "Get active session - retrieves the currently active academic session. This endpoint is public and does not require authentication. All users can check the active session.\n\nAuthentication Required: No\n\nSuccess Response: 200 OK with single session object\nError Codes: 404 Not Found (no active session)"
+              },
+              "response": []
+            },
+            {
+              "name": "Activate Session",
+              "request": {
+                "method": "PUT",
+                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+                "url": {"raw": "{{base_url}}/api/v1/sessions/:id/activate", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "activate"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+                "description": "Activate session - sets a session as active (deactivates all other sessions) and auto-updates all student levels based on current session year. Only one session can be active at a time. Requires SUPER_ADMIN role.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of session to activate\n\nAuto-Action: All student levels updated using formula: level = current_session_year - enrollment_year\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found"
+              },
+              "response": []
+            },
+            {
+              "name": "Delete Session",
+              "request": {
+                "method": "DELETE",
+                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+                "url": {"raw": "{{base_url}}/api/v1/sessions/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+                "description": "Delete session - deletes a session permanently. Cannot delete active sessions. Requires SUPER_ADMIN role.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of session to delete (must not be active)\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (cannot delete active session), 401 Unauthorized, 403 Forbidden, 404 Not Found"
+              },
+              "response": []
+            }
+          ]
+        },
         {
           "name": "Admin Management",
           "description": "Super Admin only - create, list, view, and deactivate admin accounts",
@@ -193,7 +283,7 @@
         },
         {
           "name": "Departments",
-          "description": "Admin-only - manage departments (create, read, update, delete, assign HOD)",
+          "description": "Admin-only - manage departments (create, read, update, delete, assign HOD) with configurable years of study",
           "item": [
             {
               "name": "List Departments",
@@ -201,7 +291,7 @@
                 "method": "GET",
                 "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
                 "url": {"raw": "{{base_url}}/api/v1/departments?faculty_id=", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"], "query": [{"key": "faculty_id", "value": "", "disabled": true, "description": "Filter by faculty ID (optional)"}]},
-                "description": "List departments - retrieves all departments, optionally filtered by faculty. Any authenticated user can read departments.\n\nAuthentication Required: Yes (Bearer token)\n\nQuery Parameters (optional):\n- faculty_id: UUID of faculty to filter departments by\n\nReturns: Array of department objects with total count\nError Codes: 401 Unauthorized"
+                "description": "List departments - retrieves all departments, optionally filtered by faculty. Any authenticated user can read departments.\n\nAuthentication Required: Yes (Bearer token)\n\nQuery Parameters (optional):\n- faculty_id: UUID of faculty to filter departments by\n\nReturns: Array of department objects with total count (includes years_of_study field)\nError Codes: 401 Unauthorized"
               },
               "response": []
             },
@@ -210,9 +300,9 @@
               "request": {
                 "method": "POST",
                 "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"faculty_id\": \"550e8400-e29b-41d4-a716-446655440010\", \"name\": \"Department of Computer Science\"}"},
+                "body": {"mode": "raw", "raw": "{\"faculty_id\": \"550e8400-e29b-41d4-a716-446655440010\", \"name\": \"Department of Computer Science\", \"years_of_study\": 4}"},
                 "url": {"raw": "{{base_url}}/api/v1/departments", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"]},
-                "description": "Create department - creates a new department under a faculty. Requires CREATE_DEPARTMENT permission (granted to SUPER_ADMIN and ADMIN roles).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_DEPARTMENT\n\nRequest Body:\n- faculty_id (required): UUID of parent faculty (must exist)\n- name (required): 2-200 characters, must be unique within faculty\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found (faculty), 409 Conflict (name exists), 422 Validation Error"
+                "description": "Create department - creates a new department under a faculty with configurable years of study (e.g., 3-year diploma, 4-year bachelor). Requires CREATE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_DEPARTMENT\n\nRequest Body:\n- faculty_id (required): UUID of parent faculty (must exist)\n- name (required): 2-200 characters, must be unique within faculty\n- years_of_study (required): 1-10, number of years for the program\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found (faculty), 409 Conflict (name exists), 422 Validation Error"
               },
               "response": []
             },
@@ -222,7 +312,7 @@
                 "method": "GET",
                 "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
                 "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-                "description": "Get specific department - retrieves a single department by ID. Any authenticated user can view departments.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of department\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found"
+                "description": "Get specific department - retrieves a single department by ID with years_of_study. Any authenticated user can view departments.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of department\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found"
               },
               "response": []
             },
@@ -231,9 +321,9 @@
               "request": {
                 "method": "PUT",
                 "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Department of Computer Science and Engineering\", \"hod_id\": \"550e8400-e29b-41d4-a716-446655440100\"}"},
+                "body": {"mode": "raw", "raw": "{\"name\": \"Department of Computer Science and Engineering\", \"hod_user_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"years_of_study\": 4}"},
                 "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-                "description": "Update department - updates department name and assigns HOD (Head of Department). Requires UPDATE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_DEPARTMENT\n\nPath Parameters:\n- id (required): UUID of department\n\nRequest Body:\n- name (required): 2-200 characters, must be unique within faculty\n- hod_id (optional): UUID of user to assign as HOD (must be an ADMIN user)\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
+                "description": "Update department - updates department name, assigns HOD, and/or updates years of study. Requires UPDATE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_DEPARTMENT\n\nPath Parameters:\n- id (required): UUID of department\n\nRequest Body:\n- name (required): 2-200 characters, must be unique within faculty\n- hod_user_id (optional): UUID of user to assign as HOD (must be an ADMIN user)\n- years_of_study (optional): 1-10, number of years for the program\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
               },
               "response": []
             },
@@ -326,9 +416,9 @@
               "request": {
                 "method": "POST",
                 "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Library - Ground Floor\", \"latitude\": 6.5244, \"longitude\": 3.6036, \"radius_m\": 50}"},
+                "body": {"mode": "raw", "raw": "{\"name\": \"Library - Ground Floor\", \"lat\": 6.5244, \"lng\": 3.6036, \"radius_m\": 50}"},
                 "url": {"raw": "{{base_url}}/api/v1/venues", "host": ["{{base_url}}"], "path": ["api", "v1", "venues"]},
-                "description": "Create venue - creates a new attendance venue/location with optional geofencing. Auto-generates a QR code secret for validation. Requires CREATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_VENUE\n\nRequest Body:\n- name (required): 2-200 characters, venue name, must be unique\n- latitude (optional): GPS latitude coordinate (decimal)\n- longitude (optional): GPS longitude coordinate (decimal)\n- radius_m (optional): geofence radius in meters, 10-1000m\n\nSuccess Response: 201 Created with auto-generated QR secret\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 409 Conflict (name exists), 422 Validation Error"
+                "description": "Create venue - creates a new attendance venue/location with optional geofencing. Auto-generates a QR code secret for validation. Requires CREATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_VENUE\n\nRequest Body:\n- name (required): 2-200 characters, venue name, must be unique\n- lat (optional): GPS latitude coordinate (decimal)\n- lng (optional): GPS longitude coordinate (decimal)\n- radius_m (optional): geofence radius in meters, 10-1000m\n\nSuccess Response: 201 Created with auto-generated QR secret\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 409 Conflict (name exists), 422 Validation Error"
               },
               "response": []
             },
@@ -347,9 +437,9 @@
               "request": {
                 "method": "PUT",
                 "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Main Library\", \"latitude\": 6.5244, \"longitude\": 3.6036, \"radius_m\": 100}"},
+                "body": {"mode": "raw", "raw": "{\"name\": \"Main Library\", \"lat\": 6.5244, \"lng\": 3.6036, \"radius_m\": 100}"},
                 "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": "", "description": "Venue UUID"}]},
-                "description": "Update venue - updates venue name and/or geofencing details. Requires UPDATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_VENUE\n\nPath Parameters:\n- id (required): UUID of venue\n\nRequest Body:\n- name (required): 2-200 characters\n- latitude (optional): GPS latitude\n- longitude (optional): GPS longitude\n- radius_m (optional): 10-1000 meters\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found (venue), 409 Conflict (name exists), 422 Validation Error\n\nNote: QR secret remains unchanged during updates for consistency."
+                "description": "Update venue - updates venue name and/or geofencing details. Requires UPDATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_VENUE\n\nPath Parameters:\n- id (required): UUID of venue\n\nRequest Body:\n- name (required): 2-200 characters\n- lat (optional): GPS latitude\n- lng (optional): GPS longitude\n- radius_m (optional): 10-1000 meters\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
               },
               "response": []
             },
@@ -359,7 +449,7 @@
                 "method": "DELETE",
                 "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
                 "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": "", "description": "Venue UUID"}]},
-                "description": "Delete venue - hard-deletes a venue and all associated attendance records. Requires DELETE_VENUE permission (Admin only).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_VENUE (Admin only)\n\nPath Parameters:\n- id (required): UUID of venue\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden (not admin), 404 Not Found\n\nWarning: Hard delete may affect attendance records. Activity is logged for audit purposes."
+                "description": "Delete venue - hard-deletes a venue. Cannot delete if venue is used in active classes. Requires DELETE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_VENUE\n\nPath Parameters:\n- id (required): UUID of venue\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found\n\nWarning: Soft-deletes venue by marking in classes; hard delete is permanent."
               },
               "response": []
             }
@@ -369,11 +459,11 @@
     },
     {
       "name": "Student",
-      "description": "Student-only endpoints for profile management and viewing courses",
+      "description": "Student-only endpoints for profile management and personal data access",
       "item": [
         {
           "name": "User Profile",
-          "description": "Student profile operations - view and update own profile information",
+          "description": "Student endpoints - manage personal profile (email, phone only)",
           "item": [
             {
               "name": "Get Current User",
@@ -381,18 +471,18 @@
                 "method": "GET",
                 "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
                 "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
-                "description": "Get current user profile - retrieves the authenticated student's profile information including bio data (phone, faculty, department, level, picture). Student can only retrieve their own profile.\n\nAuthentication Required: Yes (Bearer token)\n\nReturns: User object with optional profile information\nError Codes: 401 Unauthorized, 404 Not Found\n\nResponse Includes:\n- User info: id, role, name, email, matric_no, is_active, timestamps\n- Profile info (if exists): phone, faculty_id, department_id, level, picture_url, completed_at"
+                "description": "Get current user profile - retrieves the authenticated user's details including profile info (level, faculty, department). Works for STUDENT, ADMIN, and SUPER_ADMIN roles.\n\nAuthentication Required: Yes (Bearer token)\n\nReturns: User object with associated profile\nError Codes: 401 Unauthorized, 404 Not Found"
               },
               "response": []
             },
             {
-              "name": "Update User Bio",
+              "name": "Update Profile (Email & Phone)",
               "request": {
                 "method": "PUT",
                 "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"phone\": \"+234 801 234 5678\", \"faculty_id\": \"550e8400-e29b-41d4-a716-446655440010\", \"department_id\": \"550e8400-e29b-41d4-a716-446655440020\", \"level\": 3, \"picture_url\": \"https://example.com/picture.jpg\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/me/bio", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "bio"]},
-                "description": "Update student biography - creates or updates student profile information. Student can only update their own profile. If profile doesn't exist, it will be created. All fields are optional and only provided fields will be updated.\n\nAuthentication Required: Yes (Bearer token)\n\nRequest Body (all optional):\n- phone: 0-20 characters\n- faculty_id: UUID of faculty (if exists in system)\n- department_id: UUID of department (if exists in system)\n- level: 1-7, student academic level\n- picture_url: valid URL to profile picture\n\nSuccess Response: 200 OK with updated user and profile\nError Codes: 400 Bad Request, 401 Unauthorized, 422 Validation Error"
+                "body": {"mode": "raw", "raw": "{\"email\": \"newemail@example.com\", \"phone\": \"+234-800-000-0000\"}"},
+                "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
+                "description": "Update profile - students can only update email and phone number. Identity fields (first_name, last_name, matric_no) are immutable and cannot be changed by students.\n\nAuthentication Required: Yes (Bearer token)\n\nRequest Body:\n- email (optional): valid email, must be unique\n- phone (optional): 0-20 characters\n\nNote: Students cannot update:\n- first_name, last_name, other_names (identity immutable)\n- level (auto-updated when session activates)\n- faculty_id, department_id (admin-only)\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (attempting to change identity), 401 Unauthorized, 409 Conflict (email exists), 422 Validation Error"
               },
               "response": []
             }
@@ -400,10 +490,5 @@
         }
       ]
     }
-  ],
-  "variable": [
-    {"key": "base_url", "value": "http://localhost:8088", "type": "string"},
-    {"key": "access_token", "value": "", "type": "string"},
-    {"key": "refresh_token", "value": "", "type": "string"}
   ]
 }

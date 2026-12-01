@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"text/template"
 	"time"
 
@@ -62,11 +61,6 @@ func New(apiKey, from string) *EmailSender {
 
 // SendWelcomeEmail sends a welcome email after signup
 func (es *EmailSender) SendWelcomeEmail(to string, data WelcomeData) error {
-	if !isEmailEnabled() {
-		logger.Debug("Email sending disabled in environment", "to", to)
-		return nil
-	}
-
 	templatePath := "templates/emails/welcome.html"
 	tmpl, err := template.ParseFiles(templatePath)
 	if err != nil {
@@ -94,11 +88,6 @@ func (es *EmailSender) SendWelcomeEmail(to string, data WelcomeData) error {
 
 // SendPasswordResetEmail sends password reset email
 func (es *EmailSender) SendPasswordResetEmail(to string, data PasswordResetData) error {
-	if !isEmailEnabled() {
-		logger.Debug("Email sending disabled in environment", "to", to)
-		return nil
-	}
-
 	templatePath := "templates/emails/password_reset.html"
 	tmpl, err := template.ParseFiles(templatePath)
 	if err != nil {
@@ -178,10 +167,4 @@ func (es *EmailSender) sendHTML(to, subject, htmlBody string) error {
 
 	logger.Debug("Email sent via Resend", "email_id", resendResp.Id, "to", to)
 	return nil
-}
-
-// isEmailEnabled checks if email sending is enabled via environment variable
-func isEmailEnabled() bool {
-	enabled := os.Getenv("MAIL_ENABLED")
-	return enabled != "false" && enabled != "0"
 }
