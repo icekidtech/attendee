@@ -6,11 +6,12 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
+	"github.com/icekidtech/attendee/internal/email"
 	applogger "github.com/icekidtech/attendee/internal/logger"
 	"github.com/icekidtech/attendee/internal/rbac"
 )
 
-func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager, rbacManager *rbac.RBAC) {
+func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager, rbacManager *rbac.RBAC, emailSender *email.EmailSender) {
 	// Middleware
 	app.Use(recover.New())
 	app.Use(applogger.RequestIDMiddleware())
@@ -30,7 +31,7 @@ func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManage
 	api := app.Group("/api/v1")
 
 	// Auth routes (public)
-	authRoutes(api, database, tokenManager)
+	authRoutes(api, database, tokenManager, emailSender)
 
 	// Protected routes
 	protected := api.Group("")

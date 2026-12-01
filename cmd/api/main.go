@@ -12,6 +12,7 @@ import (
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/config"
 	"github.com/icekidtech/attendee/internal/db"
+	"github.com/icekidtech/attendee/internal/email"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/logger"
 	"github.com/icekidtech/attendee/internal/rbac"
@@ -75,6 +76,15 @@ func main() {
 	// Create RBAC manager
 	rbacManager := rbac.New(database)
 
+	// Initialize email sender
+	emailSender := email.New(
+		cfg.Email.Host,
+		cfg.Email.Port,
+		cfg.Email.Email,
+		cfg.Email.Password,
+		cfg.Email.From,
+	)
+
 	// Initialize server
 	app := fiber.New(fiber.Config{
 		AppName: "Attendance System API v1",
@@ -89,8 +99,8 @@ func main() {
 		return nil
 	})
 
-	// Register routes with database, token manager, and RBAC
-	server.SetupRoutes(app, database, tokenManager, rbacManager)
+	// Register routes with database, token manager, RBAC, and email sender
+	server.SetupRoutes(app, database, tokenManager, rbacManager, emailSender)
 
 	// Start server in a goroutine
 	go func() {

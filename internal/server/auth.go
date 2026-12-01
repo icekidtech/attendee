@@ -6,6 +6,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
+	"github.com/icekidtech/attendee/internal/email"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/models"
 	"github.com/icekidtech/attendee/internal/validation"
@@ -29,15 +30,22 @@ type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token" validate:"required"`
 }
 
-func authRoutes(router fiber.Router, database *db.DB, tokenManager *auth.TokenManager) {
+func authRoutes(router fiber.Router, database *db.DB, tokenManager *auth.TokenManager, emailSender *email.EmailSender) {
 	authGroup := router.Group("/auth")
 
-	authGroup.Post("/signup", handleSignup(database, tokenManager))
+	// Student auth
+	authGroup.Post("/signup", handleSignup(database, tokenManager, emailSender))
 	authGroup.Post("/login", handleLogin(database, tokenManager))
 	authGroup.Post("/refresh", handleRefresh(database, tokenManager))
+
+	// Admin auth
+	authGroup.Post("/admin/login", handleAdminLogin(database, tokenManager))
+
+	// Password reset (public)
+	passwordResetRoutes(authGroup, database, emailSender)
 }
 
-func handleSignup(database *db.DB, tokenManager *auth.TokenManager) fiber.Handler {
+func handleSignup(database *db.DB, tokenManager *auth.TokenManager, emailSender *email.EmailSender) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		var req SignupRequest
 
@@ -90,6 +98,21 @@ func handleSignup(database *db.DB, tokenManager *auth.TokenManager) fiber.Handle
 		if err != nil {
 			return errors.DatabaseError("failed to create user")
 		}
+
+		// Send welcome email
+		dashboardURL := c.Locals("frontend_url")
+		if dashboardURL == nil {
+			dashboardURL = "http://localhost:3000/student/dashboard"
+		}
+
+		emailSender.SendWelcomeEmail(user.Email, email.WelcomeData{
+			FirstName:    user.FirstName,
+			LastName:     user.LastName,
+			Email:        user.Email,
+			Role:         string(user.Role),
+			MatricNo:     *user.MatricNo,
+			DashboardURL: dashboardURL.(string),
+		})
 
 		// Generate tokens
 		tokens, err := tokenManager.GenerateTokens(user)
@@ -220,5 +243,63 @@ func toUserResponse(user *models.User) *models.UserResponse {
 		MatricNo:   user.MatricNo,
 		IsActive:   user.IsActive,
 		CreatedAt:  user.CreatedAt,
+	}
+}
+
+func handleAdminLogin(database *db.DB, tokenManager *auth.TokenManager) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		var req LoginRequest
+
+		if err := c.BodyParser(&req); err != nil {
+			return errors.BadRequest("invalid request body", nil)
+		}
+
+		// Validate request
+		validationErrors, _ := validation.ValidateStruct(req)
+		if len(validationErrors) > 0 {
+			return errors.ValidationError("validation failed", validationErrors)
+		}
+
+		// Fetch user by email
+		user := &models.User{}
+		err := database.QueryRow(
+			`SELECT id, role, first_name, last_name, other_names, email, password_hash, matric_no, is_active, created_at, updated_at
+			FROM users WHERE email = $1`,
+			req.Email,
+		).Scan(
+			&user.ID, &user.Role, &user.FirstName, &user.LastName, &user.OtherNames,
+			&user.Email, &user.PasswordHash, &user.MatricNo, &user.IsActive,
+			&user.CreatedAt, &user.UpdatedAt,
+		)
+
+		if err == sql.ErrNoRows {
+			return errors.Unauthorized("invalid email or password")
+		} else if err != nil {
+			return errors.DatabaseError("failed to fetch user")
+		}
+
+		// Check if user is SUPER_ADMIN or ADMIN
+		if user.Role != models.RoleSuperAdmin && user.Role != models.RoleAdmin {
+			return errors.Unauthorized("admin access required")
+		}
+
+		if !user.IsActive {
+			return errors.Unauthorized("account is inactive")
+		}
+
+		// Verify password
+		if !auth.VerifyPassword(user.PasswordHash, req.Password) {
+			return errors.Unauthorized("invalid email or password")
+		}
+
+		// Generate tokens
+		tokens, err := tokenManager.GenerateTokens(user)
+		if err != nil {
+			return errors.InternalError("failed to generate tokens")
+		}
+
+		return c.JSON(fiber.Map{
+			"tokens": tokens,
+		})
 	}
 }

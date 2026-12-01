@@ -10,6 +10,7 @@ type Config struct {
 	Env      string
 	Database DatabaseConfig
 	JWT      JWTConfig
+	Email    EmailConfig
 }
 
 type DatabaseConfig struct {
@@ -25,6 +26,15 @@ type JWTConfig struct {
 	Secret          string
 	AccessTokenTTL  string
 	RefreshTokenTTL string
+}
+
+type EmailConfig struct {
+	Host     string
+	Port     string
+	Email    string
+	Password string
+	From     string
+	Enabled  string
 }
 
 func Load() *Config {
@@ -43,6 +53,14 @@ func Load() *Config {
 			Secret:          os.Getenv("JWT_SECRET"),
 			AccessTokenTTL:  os.Getenv("JWT_ACCESS_TOKEN_TTL"),
 			RefreshTokenTTL: os.Getenv("JWT_REFRESH_TOKEN_TTL"),
+		},
+		Email: EmailConfig{
+			Host:     os.Getenv("MAIL_HOST"),
+			Port:     os.Getenv("MAIL_PORT"),
+			Email:    os.Getenv("MAIL_EMAIL"),
+			Password: os.Getenv("MAIL_PASSWORD"),
+			From:     os.Getenv("MAIL_FROM"),
+			Enabled:  os.Getenv("MAIL_ENABLED"),
 		},
 	}
 }

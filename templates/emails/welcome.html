@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Welcome to Attendee</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f4f4f4;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+            border-radius: 8px 8px 0 0;
+            margin: -20px -20px 20px -20px;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 28px;
+        }
+        .content {
+            padding: 20px;
+        }
+        .greeting {
+            font-size: 18px;
+            margin-bottom: 15px;
+        }
+        .message {
+            margin: 15px 0;
+            font-size: 14px;
+        }
+        .button-container {
+            text-align: center;
+            margin: 30px 0;
+        }
+        .button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            display: inline-block;
+            font-weight: bold;
+        }
+        .button:hover {
+            opacity: 0.9;
+        }
+        .footer {
+            border-top: 1px solid #eee;
+            margin-top: 30px;
+            padding-top: 20px;
+            text-align: center;
+            font-size: 12px;
+            color: #666;
+        }
+        .highlight {
+            color: #667eea;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Welcome to Attendee!</h1>
+        </div>
+        <div class="content">
+            <div class="greeting">
+                Hi <span class="highlight">{{.FirstName}} {{.LastName}}</span>,
+            </div>
+
+            <div class="message">
+                <p>Welcome to the Attendee attendance management system! Your account has been successfully created.</p>
+            </div>
+
+            <div class="message">
+                <p><strong>Account Information:</strong></p>
+                <ul>
+                    <li>Email: <code>{{.Email}}</code></li>
+                    <li>Role: <code>{{.Role}}</code></li>
+                    {{if .MatricNo}}<li>Matric No: <code>{{.MatricNo}}</code></li>{{end}}
+                </ul>
+            </div>
+
+            <div class="message">
+                <p>You can now log in to the system using your email and password. Use the button below to access your dashboard:</p>
+            </div>
+
+            <div class="button-container">
+                <a href="{{.DashboardURL}}" class="button">Go to Dashboard</a>
+            </div>
+
+            <div class="message">
+                <p><strong>Next Steps:</strong></p>
+                <ol>
+                    <li>Log in with your credentials</li>
+                    <li>Complete your profile information</li>
+                    <li>Start using the system</li>
+                </ol>
+            </div>
+
+            <div class="message">
+                <p>If you have any questions or need assistance, please contact the support team.</p>
+            </div>
+
+            <div class="footer">
+                <p>This is an automated message, please do not reply to this email.</p>
+                <p>&copy; {{.Year}} Attendee System. All rights reserved.</p>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
