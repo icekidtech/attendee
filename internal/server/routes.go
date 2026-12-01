@@ -39,6 +39,18 @@ func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManage
 	// Admin routes (Super Admin only)
 	adminRoutes(protected, database)
 
+	// Faculty routes
+	facultyRoutes(protected, database)
+
+	// Department routes
+	departmentRoutes(protected, database)
+
+	// Course routes
+	courseRoutes(protected, database)
+
+	// Venue routes
+	venueRoutes(protected, database)
+
 	// User routes (protected)
 	userRoutes(protected, database)
 }
