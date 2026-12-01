@@ -4,7 +4,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "citext";
 
 -- Create ENUM types
-CREATE TYPE user_role AS ENUM ('SUPER_ADMIN', 'HOD', 'LECTURER', 'STUDENT');
+CREATE TYPE user_role AS ENUM ('SUPER_ADMIN', 'ADMIN', 'STUDENT');
 
 -- Users table
 CREATE TABLE users (

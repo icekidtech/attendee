@@ -7,13 +7,15 @@ import (
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
 	applogger "github.com/icekidtech/attendee/internal/logger"
+	"github.com/icekidtech/attendee/internal/rbac"
 )
 
-func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager) {
+func SetupRoutes(app *fiber.App, database *db.DB, tokenManager *auth.TokenManager, rbacManager *rbac.RBAC) {
 	// Middleware
 	app.Use(recover.New())
 	app.Use(applogger.RequestIDMiddleware())
 	app.Use(applogger.HTTPMiddleware())
+	app.Use(rbac.Middleware(rbacManager))
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
 		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",

@@ -14,6 +14,7 @@ import (
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/logger"
+	"github.com/icekidtech/attendee/internal/rbac"
 	"github.com/icekidtech/attendee/internal/server"
 	"github.com/joho/godotenv"
 )
@@ -50,6 +51,12 @@ func main() {
 	defer database.Close()
 	logger.Info("Database connected")
 
+	// Initialize RBAC with default roles and permissions
+	if err := rbac.InitializeRBAC(database); err != nil {
+		logger.Error("Failed to initialize RBAC", "error", err.Error())
+	}
+	logger.Info("RBAC initialized")
+
 	// Parse JWT TTLs
 	accessTokenTTL, err := config.ParseDuration(cfg.JWT.AccessTokenTTL)
 	if err != nil {
@@ -65,6 +72,9 @@ func main() {
 	// Initialize token manager
 	tokenManager := auth.NewTokenManager(cfg.JWT.Secret, accessTokenTTL, refreshTokenTTL)
 
+	// Create RBAC manager
+	rbacManager := rbac.New(database)
+
 	// Initialize server
 	app := fiber.New(fiber.Config{
 		AppName: "Attendance System API v1",
@@ -79,8 +89,8 @@ func main() {
 		return nil
 	})
 
-	// Register routes with database and token manager
-	server.SetupRoutes(app, database, tokenManager)
+	// Register routes with database, token manager, and RBAC
+	server.SetupRoutes(app, database, tokenManager, rbacManager)
 
 	// Start server in a goroutine
 	go func() {
