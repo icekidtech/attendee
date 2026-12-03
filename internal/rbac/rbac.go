@@ -3,6 +3,7 @@ package rbac
 import (
 	"database/sql"
 	"fmt"
+	"sync"
 
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/models"
@@ -10,6 +11,7 @@ import (
 
 type RBAC struct {
 	database *db.DB
+	mu       sync.RWMutex
 	cache    map[string][]string // roleID -> permissions
 }
 
@@ -22,8 +24,11 @@ func New(database *db.DB) *RBAC {
 
 // HasPermission checks if a role has a specific permission
 func (r *RBAC) HasPermission(roleID, permissionName string) (bool, error) {
-	// Check cache first
-	if permissions, exists := r.cache[roleID]; exists {
+	r.mu.RLock()
+	permissions, exists := r.cache[roleID]
+	r.mu.RUnlock()
+
+	if exists {
 		for _, perm := range permissions {
 			if perm == permissionName {
 				return true, nil
@@ -32,7 +37,6 @@ func (r *RBAC) HasPermission(roleID, permissionName string) (bool, error) {
 		return false, nil
 	}
 
-	// Query database
 	var count int
 	err := r.database.QueryRow(
 		`SELECT COUNT(*) FROM role_permissions rp
@@ -50,9 +54,13 @@ func (r *RBAC) HasPermission(roleID, permissionName string) (bool, error) {
 
 // GetRolePermissions returns all permissions for a role
 func (r *RBAC) GetRolePermissions(roleID string) ([]string, error) {
-	// Check cache first
-	if permissions, exists := r.cache[roleID]; exists {
-		return permissions, nil
+	r.mu.RLock()
+	permissions, exists := r.cache[roleID]
+	r.mu.RUnlock()
+	if exists {
+		cp := make([]string, len(permissions))
+		copy(cp, permissions)
+		return cp, nil
 	}
 
 	rows, err := r.database.Query(
@@ -62,29 +70,28 @@ func (r *RBAC) GetRolePermissions(roleID string) ([]string, error) {
 		ORDER BY p.name`,
 		roleID,
 	)
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to get permissions: %w", err)
 	}
 	defer rows.Close()
 
-	var permissions []string
+	var loaded []string
 	for rows.Next() {
 		var permName string
 		if err := rows.Scan(&permName); err != nil {
 			return nil, fmt.Errorf("failed to parse permission: %w", err)
 		}
-		permissions = append(permissions, permName)
+		loaded = append(loaded, permName)
 	}
-
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("error reading permissions: %w", err)
 	}
 
-	// Cache the result
-	r.cache[roleID] = permissions
+	r.mu.Lock()
+	r.cache[roleID] = loaded
+	r.mu.Unlock()
 
-	return permissions, nil
+	return loaded, nil
 }
 
 // AssignPermissionToRole assigns a permission to a role
@@ -95,13 +102,13 @@ func (r *RBAC) AssignPermissionToRole(roleID, permissionID string) error {
 		ON CONFLICT DO NOTHING`,
 		roleID, permissionID,
 	)
-
 	if err != nil {
 		return fmt.Errorf("failed to assign permission: %w", err)
 	}
 
-	// Invalidate cache
+	r.mu.Lock()
 	delete(r.cache, roleID)
+	r.mu.Unlock()
 
 	return nil
 }
@@ -113,13 +120,13 @@ func (r *RBAC) RevokePermissionFromRole(roleID, permissionID string) error {
 		WHERE role_id = $1 AND permission_id = $2`,
 		roleID, permissionID,
 	)
-
 	if err != nil {
 		return fmt.Errorf("failed to revoke permission: %w", err)
 	}
 
-	// Invalidate cache
+	r.mu.Lock()
 	delete(r.cache, roleID)
+	r.mu.Unlock()
 
 	return nil
 }
@@ -138,7 +145,6 @@ func (r *RBAC) CreatePermission(name, description, category string) (*models.Per
 		RETURNING id, created_at`,
 		name, description, category,
 	).Scan(&permission.ID, &permission.CreatedAt)
-
 	if err != nil {
 		return nil, fmt.Errorf("failed to create permission: %w", err)
 	}
@@ -170,7 +176,6 @@ func (r *RBAC) GetPermissionByName(name string) (*models.Permission, error) {
 func (r *RBAC) GetOrCreateRole(name models.UserRole, description string) (*models.Role, error) {
 	role := &models.Role{}
 
-	// Try to get existing role
 	err := r.database.QueryRow(
 		`SELECT id, name, description, created_at
 		FROM roles
@@ -184,7 +189,6 @@ func (r *RBAC) GetOrCreateRole(name models.UserRole, description string) (*model
 		return nil, fmt.Errorf("failed to get role: %w", err)
 	}
 
-	// Create new role
 	err = r.database.QueryRow(
 		`INSERT INTO roles (name, description)
 		VALUES ($1, $2)
@@ -221,5 +225,7 @@ func (r *RBAC) GetRoleByName(name models.UserRole) (*models.Role, error) {
 
 // ClearCache clears the permission cache
 func (r *RBAC) ClearCache() {
+	r.mu.Lock()
 	r.cache = make(map[string][]string)
+	r.mu.Unlock()
 }

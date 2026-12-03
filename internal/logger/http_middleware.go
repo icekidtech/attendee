@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+	"github.com/icekidtech/attendee/internal/errors"
 )
 
 // HTTPMiddleware logs HTTP requests and responses
@@ -11,29 +13,34 @@ func HTTPMiddleware() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		startTime := time.Now()
 
-		// Get request info
 		method := c.Method()
 		path := c.Path()
-		query := c.Query("")
+		query := string(c.Request().URI().QueryString())
 		userAgent := c.Get("User-Agent")
 		requestID := c.Get("X-Request-ID")
 
-		// Add request ID to context
 		if requestID == "" {
-			requestID = c.Locals("requestID").(string)
+			if id, ok := c.Locals("requestID").(string); ok {
+				requestID = id
+			}
 		}
 
-		// Proceed with request
 		err := c.Next()
 
-		// Calculate latency
 		latency := time.Since(startTime)
 		latencyMs := float64(latency.Microseconds()) / 1000
-
-		// Get response status
+		// Get response status (account for errors before Fiber's ErrorHandler runs)
 		statusCode := c.Response().StatusCode()
+		if err != nil {
+			if ce, ok := err.(*errors.CustomError); ok {
+				statusCode = ce.StatusCode
+			} else if fe, ok := err.(*fiber.Error); ok {
+				statusCode = fe.Code
+			} else if statusCode < 400 {
+				statusCode = fiber.StatusInternalServerError
+			}
+		}
 
-		// Log the request
 		args := []interface{}{
 			"request_id", requestID,
 			"method", method,
@@ -75,5 +82,5 @@ func RequestIDMiddleware() fiber.Handler {
 }
 
 func generateRequestID() string {
-	return "req-" + time.Now().Format("20060102150405-9999")
+	return uuid.NewString()
 }

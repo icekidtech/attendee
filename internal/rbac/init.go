@@ -9,25 +9,33 @@ import (
 
 // InitializeRBAC creates default roles and assigns permissions
 func InitializeRBAC(database *db.DB) error {
-	rbac := New(database)
+	r := New(database)
 
-	// Create roles
-	superAdminRole, err := rbac.GetOrCreateRole(models.RoleSuperAdmin, "Super Administrator - Full access to the system")
+	superAdminRole, err := r.GetOrCreateRole(models.RoleSuperAdmin, "Super Administrator - Full access to the system")
 	if err != nil {
 		return fmt.Errorf("failed to create super admin role: %w", err)
 	}
 
-	adminRole, err := rbac.GetOrCreateRole(models.RoleAdmin, "Administrator - Manage departments, courses, and lecturers")
+	hodRole, err := r.GetOrCreateRole(models.RoleHOD, "Head of Department - Manage courses, lecturers, and department stats")
+	if err != nil {
+		return fmt.Errorf("failed to create HOD role: %w", err)
+	}
+
+	lecturerRole, err := r.GetOrCreateRole(models.RoleLecturer, "Lecturer - Manage assigned classes and attendance sessions")
+	if err != nil {
+		return fmt.Errorf("failed to create lecturer role: %w", err)
+	}
+
+	adminRole, err := r.GetOrCreateRole(models.RoleAdmin, "Administrator - Manage departments, courses, and lecturers")
 	if err != nil {
 		return fmt.Errorf("failed to create admin role: %w", err)
 	}
 
-	studentRole, err := rbac.GetOrCreateRole(models.RoleStudent, "Student - Can check in and view own attendance")
+	studentRole, err := r.GetOrCreateRole(models.RoleStudent, "Student - Can check in and view own attendance")
 	if err != nil {
 		return fmt.Errorf("failed to create student role: %w", err)
 	}
 
-	// Define all permissions
 	allPermissions := []struct {
 		name        string
 		description string
@@ -69,29 +77,33 @@ func InitializeRBAC(database *db.DB) error {
 		{models.PermissionCheckIn, "Check in to attendance session", string(models.CategoryAttendance)},
 		{models.PermissionManualMark, "Manually mark attendance", string(models.CategoryAttendance)},
 		{models.PermissionCorrectAttendance, "Correct attendance records", string(models.CategoryAttendance)},
+		{models.PermissionVoidAttendance, "Void attendance records", string(models.CategoryAttendance)},
+		{models.PermissionSpotCheck, "Perform session spot-checks", string(models.CategoryAttendance)},
 
-		// User management permissions
+		// User management & invites
 		{models.PermissionCreateAdmin, "Create admin accounts", string(models.CategoryUser)},
 		{models.PermissionReadAdmin, "View admin accounts", string(models.CategoryUser)},
 		{models.PermissionUpdateAdmin, "Update admin accounts", string(models.CategoryUser)},
 		{models.PermissionDeleteAdmin, "Delete admin accounts", string(models.CategoryUser)},
+		{models.PermissionInviteHOD, "Invite HOD accounts", string(models.CategoryUser)},
+		{models.PermissionInviteLecturer, "Invite lecturer accounts", string(models.CategoryUser)},
 
 		// Enrolment permissions
 		{models.PermissionEnrolStudent, "Enrol students in classes", string(models.CategoryEnrolment)},
 		{models.PermissionUnenrolStudent, "Remove students from classes", string(models.CategoryEnrolment)},
 
-		// Report permissions
+		// Report, Audit, Settings permissions
 		{models.PermissionViewReports, "View reports and analytics", string(models.CategoryReport)},
 		{models.PermissionExportReports, "Export reports", string(models.CategoryReport)},
+		{models.PermissionViewAudit, "View activity audit ledger", string(models.CategoryAudit)},
+		{models.PermissionManageSettings, "Manage school-wide attendance settings", string(models.CategorySettings)},
 	}
 
-	// Create permissions
 	permissionMap := make(map[string]*models.Permission)
 	for _, perm := range allPermissions {
-		existingPerm, err := rbac.GetPermissionByName(perm.name)
+		existingPerm, err := r.GetPermissionByName(perm.name)
 		if err != nil {
-			// Permission doesn't exist, create it
-			newPerm, err := rbac.CreatePermission(perm.name, perm.description, perm.category)
+			newPerm, err := r.CreatePermission(perm.name, perm.description, perm.category)
 			if err != nil {
 				return fmt.Errorf("failed to create permission %s: %w", perm.name, err)
 			}
@@ -101,58 +113,69 @@ func InitializeRBAC(database *db.DB) error {
 		}
 	}
 
-	// Assign permissions to Super Admin (all permissions)
-	superAdminPermissions := []string{
-		models.PermissionCreateFaculty, models.PermissionReadFaculty, models.PermissionUpdateFaculty, models.PermissionDeleteFaculty,
-		models.PermissionCreateDepartment, models.PermissionReadDepartment, models.PermissionUpdateDepartment, models.PermissionDeleteDepartment,
-		models.PermissionCreateCourse, models.PermissionReadCourse, models.PermissionUpdateCourse, models.PermissionDeleteCourse,
-		models.PermissionCreateVenue, models.PermissionReadVenue, models.PermissionUpdateVenue, models.PermissionDeleteVenue,
-		models.PermissionCreateClass, models.PermissionReadClass, models.PermissionUpdateClass, models.PermissionDeleteClass,
-		models.PermissionCreateAttendanceSession, models.PermissionReadAttendanceSession, models.PermissionCheckIn,
-		models.PermissionManualMark, models.PermissionCorrectAttendance,
-		models.PermissionCreateAdmin, models.PermissionReadAdmin, models.PermissionUpdateAdmin, models.PermissionDeleteAdmin,
-		models.PermissionEnrolStudent, models.PermissionUnenrolStudent,
-		models.PermissionViewReports, models.PermissionExportReports,
-	}
-
-	for _, permName := range superAdminPermissions {
-		if perm, exists := permissionMap[permName]; exists {
-			_ = rbac.AssignPermissionToRole(superAdminRole.ID, perm.ID)
+	assign := func(roleID string, perms []string) {
+		for _, permName := range perms {
+			if perm, exists := permissionMap[permName]; exists {
+				_ = r.AssignPermissionToRole(roleID, perm.ID)
+			}
 		}
 	}
 
-	// Assign permissions to Admin
-	adminPermissions := []string{
+	// Super Admin: all permissions
+	superAdminPerms := make([]string, 0, len(allPermissions))
+	for _, p := range allPermissions {
+		superAdminPerms = append(superAdminPerms, p.name)
+	}
+	assign(superAdminRole.ID, superAdminPerms)
+
+	// HOD: department courses, lecturers, venues, classes, enrolments, attendance corrections/voids, reports, audit
+	assign(hodRole.ID, []string{
+		models.PermissionReadFaculty,
+		models.PermissionReadDepartment,
+		models.PermissionCreateCourse, models.PermissionReadCourse, models.PermissionUpdateCourse, models.PermissionDeleteCourse,
+		models.PermissionCreateVenue, models.PermissionReadVenue, models.PermissionUpdateVenue,
+		models.PermissionCreateClass, models.PermissionReadClass, models.PermissionUpdateClass, models.PermissionDeleteClass,
+		models.PermissionReadAttendanceSession,
+		models.PermissionCorrectAttendance, models.PermissionVoidAttendance,
+		models.PermissionInviteLecturer,
+		models.PermissionEnrolStudent, models.PermissionUnenrolStudent,
+		models.PermissionViewReports, models.PermissionExportReports,
+		models.PermissionViewAudit,
+	})
+
+	// Lecturer: own classes, enrolments, attendance sessions, manual mark, spot-check, within-window correction/void, class reports
+	assign(lecturerRole.ID, []string{
+		models.PermissionReadFaculty, models.PermissionReadDepartment, models.PermissionReadCourse, models.PermissionReadVenue,
+		models.PermissionReadClass, models.PermissionUpdateClass,
+		models.PermissionCreateAttendanceSession, models.PermissionReadAttendanceSession,
+		models.PermissionManualMark, models.PermissionCorrectAttendance, models.PermissionVoidAttendance, models.PermissionSpotCheck,
+		models.PermissionEnrolStudent, models.PermissionUnenrolStudent,
+		models.PermissionViewReports, models.PermissionExportReports,
+	})
+
+	// Legacy Admin role
+	assign(adminRole.ID, []string{
 		models.PermissionReadFaculty,
 		models.PermissionCreateDepartment, models.PermissionReadDepartment, models.PermissionUpdateDepartment,
 		models.PermissionCreateCourse, models.PermissionReadCourse, models.PermissionUpdateCourse,
 		models.PermissionCreateVenue, models.PermissionReadVenue, models.PermissionUpdateVenue,
 		models.PermissionCreateClass, models.PermissionReadClass, models.PermissionUpdateClass,
 		models.PermissionCreateAttendanceSession, models.PermissionReadAttendanceSession,
-		models.PermissionManualMark, models.PermissionCorrectAttendance,
+		models.PermissionManualMark, models.PermissionCorrectAttendance, models.PermissionVoidAttendance, models.PermissionSpotCheck,
+		models.PermissionInviteLecturer,
 		models.PermissionEnrolStudent, models.PermissionUnenrolStudent,
 		models.PermissionViewReports, models.PermissionExportReports,
-	}
+		models.PermissionViewAudit,
+	})
 
-	for _, permName := range adminPermissions {
-		if perm, exists := permissionMap[permName]; exists {
-			_ = rbac.AssignPermissionToRole(adminRole.ID, perm.ID)
-		}
-	}
-
-	// Assign permissions to Student
-	studentPermissions := []string{
+	// Student
+	assign(studentRole.ID, []string{
+		models.PermissionReadFaculty, models.PermissionReadDepartment, models.PermissionReadCourse,
 		models.PermissionReadClass,
 		models.PermissionReadAttendanceSession,
 		models.PermissionCheckIn,
 		models.PermissionViewReports,
-	}
-
-	for _, permName := range studentPermissions {
-		if perm, exists := permissionMap[permName]; exists {
-			_ = rbac.AssignPermissionToRole(studentRole.ID, perm.ID)
-		}
-	}
+	})
 
 	return nil
 }

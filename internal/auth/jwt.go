@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/icekidtech/attendee/internal/models"
 )
 
@@ -27,6 +28,10 @@ func NewTokenManager(jwtSecret string, accessTokenTTL, refreshTokenTTL time.Dura
 		accessTokenTTL:  accessTokenTTL,
 		refreshTokenTTL: refreshTokenTTL,
 	}
+}
+
+func (tm *TokenManager) RefreshTokenTTL() time.Duration {
+	return tm.refreshTokenTTL
 }
 
 type TokenPair struct {
@@ -58,6 +63,7 @@ func (tm *TokenManager) GenerateTokens(user *models.User) (*TokenPair, error) {
 
 	// Refresh token
 	refreshClaims := jwt.RegisteredClaims{
+		ID:        uuid.NewString(),
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(tm.refreshTokenTTL)),
 		Subject:   user.ID,
