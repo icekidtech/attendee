@@ -7,11 +7,13 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
+	"github.com/icekidtech/attendee/internal/email"
 )
 
 func setupTestApp(database *db.DB) *fiber.App {
 	app := fiber.New()
 	tokenManager := auth.NewTokenManager("test-secret-key", 15*time.Minute, 7*24*time.Hour)
+	emailSender := &email.EmailSender{} // Mock for testing
 
 	app.Use(func(c *fiber.Ctx) error {
 		err := c.Next()
@@ -23,7 +25,7 @@ func setupTestApp(database *db.DB) *fiber.App {
 	})
 
 	api := app.Group("/api/v1")
-	authRoutes(api, database, tokenManager)
+	authRoutes(api, database, tokenManager, emailSender)
 
 	protected := api.Group("")
 	protected.Use(auth.AuthMiddleware(tokenManager))
