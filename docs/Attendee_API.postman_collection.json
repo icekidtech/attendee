@@ -489,6 +489,174 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Attendance",
+      "description": "Attendance tracking endpoints - sessions, check-ins, manual marks, spot-checks, corrections, and ledger retrieval",
+      "item": [
+        {
+          "name": "Create Attendance Session",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"class_id\": \"550e8400-e29b-41d4-a716-446655440030\", \"late_after_mins\": 5}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:class_id/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":class_id", "attendance"], "variable": [{"key": "class_id", "value": "", "description": "Class UUID"}]},
+            "description": "Lecturer opens attendance session for a class. Generates 6-digit code (shown once), sets open/close window."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Attendance Session",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "attendance"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Get attendance session details (status, times, late threshold)."
+          },
+          "response": []
+        },
+        {
+          "name": "Close Attendance Session",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/close", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "close"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Close session. Auto-writes ABSENT entries for enrolled students with no attendance."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Live Stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/live", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "live"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Get live attendance counts (enrolled, present, late, excused, absent, flags). PUBLIC endpoint."
+          },
+          "response": []
+        },
+        {
+          "name": "Student Check-In",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"session_code\": \"123456\", \"device_id\": \"device-id\", \"latitude\": 6.5244, \"longitude\": 3.3792, \"idempotency_key\": \"optional-key\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/check-in", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "check-in"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Student check-in during session. 8-layer validation: session open, enrolled, code match, device registered, device match, no device-share, no duplicate, idempotency. Returns PRESENT or LATE."
+          },
+          "response": []
+        },
+        {
+          "name": "Manual Mark (Lecturer)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"student_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"status\": \"PRESENT\", \"reason\": \"Phone dead\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/manual-marks", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "manual-marks"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Lecturer marks student manually for exceptional cases (dead phone, etc.)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Spot-Check Students",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check?count=5", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check"], "query": [{"key": "count", "value": "5"}], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Get N random checked-in students with pictures for lecturer verification."
+          },
+          "response": []
+        },
+        {
+          "name": "Report Spot-Check Result",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"student_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"is_present\": false, \"reason\": \"Not in class\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check/result", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check", "result"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Report spot-check result. If not present, creates VOID + FLAG."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Session Ledger",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/ledger", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "ledger"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
+            "description": "Get full session ledger history with CHECK_IN, MANUAL_MARK, CORRECTION, VOID, FLAG entries."
+          },
+          "response": []
+        },
+        {
+          "name": "Correct Attendance Entry",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"new_status\": \"EXCUSED\", \"reason\": \"Medical emergency\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/correct", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "correct"], "variable": [{"key": "entry_id", "value": "", "description": "Ledger Entry UUID"}]},
+            "description": "Correct attendance entry. Lecturer within window, HOD/Admin anytime. Creates CORRECTION entry."
+          },
+          "response": []
+        },
+        {
+          "name": "Void Attendance Entry",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\"reason\": \"Proxy sign-in confirmed\"}"},
+            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/void", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "void"], "variable": [{"key": "entry_id", "value": "", "description": "Ledger Entry UUID"}]},
+            "description": "Void attendance entry (fraud detected, etc.). Creates VOID entry."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "description": "Attendance reporting and analytics endpoints",
+      "item": [
+        {
+          "name": "Class Report",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/classes/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "classes", ":id"], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Class attendance report (lecturer only). Shows meta, per-student stats (attendance %, eligibility), and session breakdown."
+          },
+          "response": []
+        },
+        {
+          "name": "Department Report",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
+            "description": "Department report (HOD only). Shows course-level stats and per-lecturer delivery metrics."
+          },
+          "response": []
+        },
+        {
+          "name": "School Report",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/school", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "school"]},
+            "description": "School-wide report (Super Admin only). Overview of institution's attendance and department breakdown."
+          },
+          "response": []
+        },
+        {
+          "name": "Student Attendance Report",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/me/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "me", "attendance"]},
+            "description": "Student views own attendance across all enrolled classes with percentages and eligibility status."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }
