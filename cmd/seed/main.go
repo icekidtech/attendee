@@ -58,7 +58,7 @@ func main() {
 	// Prompt for Super Admin details
 	reader := bufio.NewReader(os.Stdin)
 
-	fmt.Println("\n=== Create Super Admin Account ===\n")
+	fmt.Println("\n=== Create Super Admin Account ===")
 
 	// First Name
 	fmt.Print("First Name: ")

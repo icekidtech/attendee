@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestHashPassword(t *testing.T) {
@@ -10,11 +12,13 @@ func TestHashPassword(t *testing.T) {
 	hash := HashPassword(password)
 
 	if hash == "" {
-		t.Error("expected hash to be non-empty")
+		t.Fatal("expected hash to be non-empty")
 	}
-
-	if len(hash) == 0 {
-		t.Error("hash should not be empty")
+	if !strings.HasPrefix(hash, "$argon2id$v=19$") {
+		t.Errorf("expected PHC argon2id prefix, got %q", hash)
+	}
+	if !utf8.ValidString(hash) {
+		t.Error("expected hash to be valid UTF-8 for PostgreSQL TEXT storage")
 	}
 }
 
@@ -55,11 +59,9 @@ func TestHashesDifferent(t *testing.T) {
 	if hash1 == hash2 {
 		t.Error("expected different hashes for same password (different salts)")
 	}
-
 	if !VerifyPassword(hash1, password) {
 		t.Error("first hash should verify with correct password")
 	}
-
 	if !VerifyPassword(hash2, password) {
 		t.Error("second hash should verify with correct password")
 	}

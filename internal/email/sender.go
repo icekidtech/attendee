@@ -36,6 +36,15 @@ type PasswordResetData struct {
 	Year        int
 }
 
+type InviteData struct {
+	Email          string
+	Role           string
+	DepartmentName string
+	InviteURL      string
+	ExpiryHours    int
+	Year           int
+}
+
 // Resend API request structure
 type ResendEmailRequest struct {
 	From    string `json:"from"`
@@ -59,8 +68,17 @@ func New(apiKey, from string) *EmailSender {
 	}
 }
 
+func (es *EmailSender) isDisabled() bool {
+	return es.apiKey == "" || es.apiKey == "your-resend-api-key"
+}
+
 // SendWelcomeEmail sends a welcome email after signup
 func (es *EmailSender) SendWelcomeEmail(to string, data WelcomeData) error {
+	if es.isDisabled() {
+		logger.Info("Email disabled/unconfigured; skipping welcome email", "to", to)
+		return nil
+	}
+
 	templatePath := "templates/emails/welcome.html"
 	tmpl, err := template.ParseFiles(templatePath)
 	if err != nil {
@@ -88,6 +106,11 @@ func (es *EmailSender) SendWelcomeEmail(to string, data WelcomeData) error {
 
 // SendPasswordResetEmail sends password reset email
 func (es *EmailSender) SendPasswordResetEmail(to string, data PasswordResetData) error {
+	if es.isDisabled() {
+		logger.Info("Email disabled/unconfigured; skipping password reset email", "to", to, "reset_url", data.ResetURL)
+		return nil
+	}
+
 	templatePath := "templates/emails/password_reset.html"
 	tmpl, err := template.ParseFiles(templatePath)
 	if err != nil {
@@ -110,6 +133,38 @@ func (es *EmailSender) SendPasswordResetEmail(to string, data PasswordResetData)
 	}
 
 	logger.Info("Password reset email sent", "to", to, "user", fmt.Sprintf("%s %s", data.FirstName, data.LastName))
+	return nil
+}
+
+// SendInviteEmail sends an account invitation email for HODs or Lecturers.
+func (es *EmailSender) SendInviteEmail(to string, data InviteData) error {
+	if es.isDisabled() {
+		logger.Info("Email disabled/unconfigured; skipping invite email", "to", to, "role", data.Role, "invite_url", data.InviteURL)
+		return nil
+	}
+
+	templatePath := "templates/emails/invite.html"
+	tmpl, err := template.ParseFiles(templatePath)
+	if err != nil {
+		logger.Error("Failed to parse invite email template", "error", err.Error(), "path", templatePath)
+		return fmt.Errorf("failed to parse email template: %w", err)
+	}
+
+	data.Year = time.Now().Year()
+
+	var body bytes.Buffer
+	if err := tmpl.Execute(&body, data); err != nil {
+		logger.Error("Failed to execute invite email template", "error", err.Error())
+		return fmt.Errorf("failed to execute email template: %w", err)
+	}
+
+	subject := fmt.Sprintf("You're invited to Attendee as %s", data.Role)
+	if err := es.sendHTML(to, subject, body.String()); err != nil {
+		logger.Error("Failed to send invite email", "to", to, "error", err.Error())
+		return err
+	}
+
+	logger.Info("Invite email sent", "to", to, "role", data.Role)
 	return nil
 }
 
@@ -147,7 +202,6 @@ func (es *EmailSender) sendHTML(to, subject, htmlBody string) error {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 
-	// Check response status
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		var resendResp ResendEmailResponse
 		if err := json.Unmarshal(body, &resendResp); err == nil && resendResp.Error != "" {
