@@ -643,6 +643,20 @@ func (q *Queries) HasStudentCheckedIn(ctx context.Context, arg HasStudentChecked
 	return exists, err
 }
 
+const isLedgerEntryVoided = `-- name: IsLedgerEntryVoided :one
+SELECT EXISTS(
+  SELECT 1 FROM attendance_ledger
+  WHERE corrects_id = $1 AND entry_type = 'VOID'
+)
+`
+
+func (q *Queries) IsLedgerEntryVoided(ctx context.Context, correctsID uuid.NullUUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isLedgerEntryVoided, correctsID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAllSessionLedgerAsc = `-- name: ListAllSessionLedgerAsc :many
 SELECT
   seq, id, session_id, student_id, entry_type, status, corrects_id, reason,

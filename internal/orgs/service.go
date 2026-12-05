@@ -5,13 +5,11 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/icekidtech/attendee/db/sqlc"
-	"github.com/icekidtech/attendee/internal/auth"
 	"github.com/icekidtech/attendee/internal/db"
 	"github.com/icekidtech/attendee/internal/errors"
 	"github.com/icekidtech/attendee/internal/ledger"
@@ -82,16 +80,6 @@ type AcademicSessionDTO struct {
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type AdminDTO struct {
-	ID         string    `json:"id"`
-	FirstName  string    `json:"first_name"`
-	LastName   string    `json:"last_name"`
-	OtherNames *string   `json:"other_names,omitempty"`
-	Email      string    `json:"email"`
-	IsActive   bool      `json:"is_active"`
-	CreatedAt  time.Time `json:"created_at"`
 }
 
 // --- Faculties ---
@@ -858,143 +846,6 @@ func (s *Service) DeleteAcademicSession(ctx context.Context, actorID, sessionID 
 		"year": sess.Year, "semester": sess.Semester,
 	}, nil, "Academic session deleted"); err != nil {
 		return errors.DatabaseError("failed to log session deletion")
-	}
-
-	return tx.Commit()
-}
-
-// --- Legacy Admins ---
-
-func (s *Service) CreateAdmin(ctx context.Context, actorID uuid.UUID, firstName, lastName string, otherNames *string, emailAddr, password string) (*AdminDTO, error) {
-	if _, err := s.queries.GetUserByEmail(ctx, emailAddr); err == nil {
-		return nil, errors.Conflict("email already registered", nil)
-	} else if err != sql.ErrNoRows {
-		return nil, errors.DatabaseError("failed to check user existence")
-	}
-
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, errors.DatabaseError("failed to start transaction")
-	}
-	defer tx.Rollback()
-	qtx := s.queries.WithTx(tx)
-
-	var on sql.NullString
-	if otherNames != nil && *otherNames != "" {
-		on = sql.NullString{String: *otherNames, Valid: true}
-	}
-
-	created, err := qtx.CreateUser(ctx, sqlc.CreateUserParams{
-		Role:         sqlc.UserRoleADMIN,
-		FirstName:    firstName,
-		LastName:     lastName,
-		OtherNames:   on,
-		Email:        emailAddr,
-		PasswordHash: auth.HashPassword(password),
-		IsActive:     true,
-	})
-	if err != nil {
-		return nil, errors.DatabaseError("failed to create admin")
-	}
-
-	role := models.RoleAdmin
-	if err := s.ledgerSvc.RecordRoleEvent(ctx, qtx, created.ID, "ASSIGN_ROLE", &role, nil, "", &actorID, "Admin account created"); err != nil {
-		return nil, errors.DatabaseError("failed to record role assignment")
-	}
-
-	afterJSON, _ := json.Marshal(map[string]string{"email": created.Email})
-	if err := s.ledgerSvc.RecordActivity(ctx, qtx, &actorID, "CREATE", "user", &created.ID, nil, json.RawMessage(afterJSON), "Admin account created"); err != nil {
-		return nil, errors.DatabaseError("failed to log admin creation")
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, errors.DatabaseError("failed to commit transaction")
-	}
-
-	return &AdminDTO{
-		ID:         created.ID.String(),
-		FirstName:  created.FirstName,
-		LastName:   created.LastName,
-		OtherNames: otherNames,
-		Email:      created.Email,
-		IsActive:   created.IsActive,
-		CreatedAt:  created.CreatedAt.UTC(),
-	}, nil
-}
-
-func (s *Service) ListAdmins(ctx context.Context) ([]AdminDTO, error) {
-	rows, err := s.queries.ListAdmins(ctx, sqlc.UserRoleADMIN)
-	if err != nil {
-		return nil, errors.DatabaseError("failed to fetch admins")
-	}
-	out := make([]AdminDTO, 0, len(rows))
-	for _, r := range rows {
-		dto := AdminDTO{
-			ID:        r.ID.String(),
-			FirstName: r.FirstName,
-			LastName:  r.LastName,
-			Email:     r.Email,
-			IsActive:  r.IsActive,
-			CreatedAt: r.CreatedAt.UTC(),
-		}
-		if r.OtherNames.Valid {
-			v := r.OtherNames.String
-			dto.OtherNames = &v
-		}
-		out = append(out, dto)
-	}
-	return out, nil
-}
-
-func (s *Service) GetAdmin(ctx context.Context, id uuid.UUID) (*AdminDTO, error) {
-	r, err := s.queries.GetAdminByID(ctx, sqlc.GetAdminByIDParams{ID: id, Role: sqlc.UserRoleADMIN})
-	if err == sql.ErrNoRows {
-		return nil, errors.NotFound("admin not found")
-	} else if err != nil {
-		return nil, errors.DatabaseError("failed to fetch admin")
-	}
-	dto := &AdminDTO{
-		ID:        r.ID.String(),
-		FirstName: r.FirstName,
-		LastName:  r.LastName,
-		Email:     r.Email,
-		IsActive:  r.IsActive,
-		CreatedAt: r.CreatedAt.UTC(),
-	}
-	if r.OtherNames.Valid {
-		v := r.OtherNames.String
-		dto.OtherNames = &v
-	}
-	return dto, nil
-}
-
-func (s *Service) DeactivateAdmin(ctx context.Context, actorID, adminID uuid.UUID) error {
-	if actorID == adminID {
-		return errors.BadRequest("cannot deactivate your own account", nil)
-	}
-	target, err := s.queries.GetAdminByID(ctx, sqlc.GetAdminByIDParams{ID: adminID, Role: sqlc.UserRoleADMIN})
-	if err == sql.ErrNoRows {
-		return errors.NotFound("admin not found")
-	} else if err != nil {
-		return errors.DatabaseError("failed to fetch admin")
-	}
-
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return errors.DatabaseError("failed to start transaction")
-	}
-	defer tx.Rollback()
-	qtx := s.queries.WithTx(tx)
-
-	if err := qtx.SetUserActive(ctx, sqlc.SetUserActiveParams{ID: adminID, IsActive: false}); err != nil {
-		return errors.DatabaseError("failed to deactivate admin")
-	}
-	role := models.RoleAdmin
-	if err := s.ledgerSvc.RecordRoleEvent(ctx, qtx, adminID, "DEACTIVATE", &role, nil, "", &actorID, "Admin account deactivated"); err != nil {
-		return errors.DatabaseError("failed to record deactivation")
-	}
-	if err := s.ledgerSvc.RecordActivity(ctx, qtx, &actorID, "DEACTIVATE", "user", &adminID, map[string]bool{"is_active": target.IsActive}, map[string]bool{"is_active": false}, "Admin account deactivated"); err != nil {
-		return errors.DatabaseError("failed to log admin deactivation")
 	}
 
 	return tx.Commit()

@@ -1206,7 +1206,7 @@ func TestPostmanCollectionConsistency(t *testing.T) {
 	})
 
 	registered := make(map[string][]string)
-	for _, r := range app.GetRoutes() {
+	for _, r := range app.GetRoutes(true) {
 		registered[r.Method] = append(registered[r.Method], r.Path)
 	}
 
@@ -1246,6 +1246,7 @@ func TestPostmanCollectionConsistency(t *testing.T) {
 	}
 
 	checked := 0
+	documented := make([]struct{ method, path string }, 0)
 	var walk func(items []json.RawMessage)
 	walk = func(items []json.RawMessage) {
 		for _, rawItem := range items {
@@ -1261,11 +1262,51 @@ func TestPostmanCollectionConsistency(t *testing.T) {
 				if !matchRoute(it.Request.Method, p) {
 					t.Errorf("postman endpoint %s %s (%q) does not match any registered Fiber route", it.Request.Method, p, it.Name)
 				}
+				documented = append(documented, struct{ method, path string }{it.Request.Method, p})
 				checked++
 			}
 		}
 	}
 	walk(col.Item)
+
+	// Catch newly registered endpoints missing from the collection. Fiber adds
+	// HEAD aliases for GET routes; middleware and catch-all routes are not API
+	// endpoints and are excluded from this reverse check.
+	for method, paths := range registered {
+		if method == http.MethodHead || method == "USE" || method == "OPTIONS" {
+			continue
+		}
+		for _, routePath := range paths {
+			if routePath == "*" || strings.HasPrefix(routePath, "/*") {
+				continue
+			}
+			found := false
+			for _, doc := range documented {
+				if doc.method != method {
+					continue
+				}
+				routeSegs := strings.Split(strings.Trim(routePath, "/"), "/")
+				docSegs := strings.Split(strings.Trim(doc.path, "/"), "/")
+				if len(routeSegs) != len(docSegs) {
+					continue
+				}
+				matches := true
+				for i := range routeSegs {
+					if !strings.HasPrefix(routeSegs[i], ":") && routeSegs[i] != docSegs[i] {
+						matches = false
+						break
+					}
+				}
+				if matches {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("registered Fiber route %s %s is missing from Postman collection", method, routePath)
+			}
+		}
+	}
 
 	if checked < 40 {
 		t.Fatalf("expected at least 40 documented endpoints in Postman collection, got %d", checked)

@@ -138,8 +138,8 @@ func (s *Service) OpenSession(ctx context.Context, in OpenSessionInput) (*Sessio
 		return nil, errors.DatabaseError("failed to fetch class")
 	}
 
-	if cls.LecturerID != in.Actor.UserID {
-		return nil, errors.Forbidden("only the class lecturer can open an attendance session")
+	if err := s.enforceSessionManageScope(ctx, in.Actor, cls.DepartmentID, cls.LecturerID); err != nil {
+		return nil, err
 	}
 
 	hasOpen, err := s.queries.HasOpenSessionForClass(ctx, in.ClassID)
@@ -695,8 +695,8 @@ func (s *Service) SpotCheck(ctx context.Context, actor ledger.Actor, sessionID u
 	} else if err != nil {
 		return nil, errors.DatabaseError("failed to fetch session")
 	}
-	if sess.LecturerID != actor.UserID && actor.Role != models.RoleSuperAdmin {
-		return nil, errors.Forbidden("only the class lecturer can run a spot-check")
+	if err := s.enforceSessionManageScope(ctx, actor, sess.DepartmentID, sess.LecturerID); err != nil {
+		return nil, err
 	}
 
 	if count <= 0 || count > 50 {
@@ -740,8 +740,8 @@ func (s *Service) RecordSpotCheckResult(ctx context.Context, actor ledger.Actor,
 	} else if err != nil {
 		return nil, errors.DatabaseError("failed to fetch session")
 	}
-	if sess.LecturerID != actor.UserID && actor.Role != models.RoleSuperAdmin {
-		return nil, errors.Forbidden("only the class lecturer can submit spot-check results")
+	if err := s.enforceSessionManageScope(ctx, actor, sess.DepartmentID, sess.LecturerID); err != nil {
+		return nil, err
 	}
 
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -754,6 +754,22 @@ func (s *Service) RecordSpotCheckResult(ctx context.Context, actor ledger.Actor,
 	voidedCount := 0
 	confirmedCount := 0
 	for _, item := range results {
+		entry, err := qtx.GetAttendanceLedgerEntryByID(ctx, item.LedgerEntryID)
+		if err == sql.ErrNoRows {
+			return nil, errors.NotFound("attendance ledger entry not found")
+		} else if err != nil {
+			return nil, errors.DatabaseError("failed to fetch attendance ledger entry")
+		}
+		if entry.SessionID != sessionID || entry.StudentID != item.StudentID || (entry.EntryType != "CHECK_IN" && entry.EntryType != "MANUAL_MARK") {
+			return nil, errors.BadRequest("ledger entry must be a check-in or manual mark for this student and session", nil)
+		}
+		voided, err := qtx.IsLedgerEntryVoided(ctx, uuid.NullUUID{UUID: item.LedgerEntryID, Valid: true})
+		if err != nil {
+			return nil, errors.DatabaseError("failed to check whether attendance entry was voided")
+		}
+		if voided {
+			return nil, errors.Conflict("attendance ledger entry has already been voided", nil)
+		}
 		if item.Present {
 			confirmedCount++
 			continue

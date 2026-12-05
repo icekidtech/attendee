@@ -236,6 +236,100 @@ func (q *Queries) ListLecturers(ctx context.Context, departmentID uuid.NullUUID)
 	return items, nil
 }
 
+const listStudents = `-- name: ListStudents :many
+SELECT
+  u.id, u.first_name, u.last_name, u.other_names, u.email, u.matric_no, u.is_active,
+  u.enrollment_year, u.created_at,
+  p.faculty_id, p.department_id, d.name AS department_name, p.level, p.completed_at
+FROM users u
+LEFT JOIN profiles p ON u.id = p.user_id
+LEFT JOIN departments d ON p.department_id = d.id
+WHERE u.role = 'STUDENT'
+  AND ($1::uuid IS NULL OR p.department_id = $1::uuid)
+  AND ($2::int IS NULL OR p.level = $2::int)
+  AND ($3::text IS NULL OR u.matric_no = $3::text)
+  AND ($4::text IS NULL OR lower(u.email::text) = lower($4::text))
+  AND (
+    $5::text IS NULL
+    OR u.matric_no ILIKE '%' || $5::text || '%'
+    OR u.email::text ILIKE '%' || $5::text || '%'
+    OR CONCAT_WS(' ', u.first_name, u.last_name, u.other_names) ILIKE '%' || $5::text || '%'
+  )
+ORDER BY u.last_name ASC, u.first_name ASC
+LIMIT $6
+`
+
+type ListStudentsParams struct {
+	DepartmentID uuid.NullUUID  `json:"department_id"`
+	Level        sql.NullInt32  `json:"level"`
+	MatricNo     sql.NullString `json:"matric_no"`
+	Email        sql.NullString `json:"email"`
+	Q            sql.NullString `json:"q"`
+	PageLimit    int32          `json:"page_limit"`
+}
+
+type ListStudentsRow struct {
+	ID             uuid.UUID      `json:"id"`
+	FirstName      string         `json:"first_name"`
+	LastName       string         `json:"last_name"`
+	OtherNames     sql.NullString `json:"other_names"`
+	Email          string         `json:"email"`
+	MatricNo       sql.NullString `json:"matric_no"`
+	IsActive       bool           `json:"is_active"`
+	EnrollmentYear sql.NullInt32  `json:"enrollment_year"`
+	CreatedAt      time.Time      `json:"created_at"`
+	FacultyID      uuid.NullUUID  `json:"faculty_id"`
+	DepartmentID   uuid.NullUUID  `json:"department_id"`
+	DepartmentName sql.NullString `json:"department_name"`
+	Level          sql.NullInt32  `json:"level"`
+	CompletedAt    sql.NullTime   `json:"completed_at"`
+}
+
+func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]ListStudentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStudents,
+		arg.DepartmentID,
+		arg.Level,
+		arg.MatricNo,
+		arg.Email,
+		arg.Q,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudentsRow{}
+	for rows.Next() {
+		var i ListStudentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FirstName,
+			&i.LastName,
+			&i.OtherNames,
+			&i.Email,
+			&i.MatricNo,
+			&i.IsActive,
+			&i.EnrollmentYear,
+			&i.CreatedAt,
+			&i.FacultyID,
+			&i.DepartmentID,
+			&i.DepartmentName,
+			&i.Level,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markProfileCompleted = `-- name: MarkProfileCompleted :one
 UPDATE profiles
 SET completed_at = COALESCE(completed_at, now()), updated_at = now()

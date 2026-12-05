@@ -3,6 +3,7 @@ package users
 import (
 	"io"
 	"os"
+	"strconv"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -69,6 +70,51 @@ func (h *Handler) RegisterProtectedRoutes(protected fiber.Router) {
 	lecturers.Post("", rbac.RequirePermission(models.PermissionInviteLecturer), h.handleCreateLecturer)
 
 	protected.Put("/users/:id/academic-profile", auth.RequireRole(models.RoleSuperAdmin, models.RoleHOD, models.RoleAdmin), h.handleAdminUpdateAcademicProfile)
+	protected.Get("/students", rbac.RequirePermission(models.PermissionEnrolStudent), h.handleListStudents)
+}
+
+func (h *Handler) handleListStudents(c *fiber.Ctx) error {
+	claims := auth.GetClaimsFromContext(c)
+	if claims == nil {
+		return errors.Unauthorized("invalid token")
+	}
+
+	f := ListStudentsFilter{
+		MatricNo: c.Query("matric_no"),
+		Email:    c.Query("email"),
+		Query:    c.Query("q"),
+	}
+	if raw := c.Query("department_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return errors.BadRequest("invalid department_id", nil)
+		}
+		f.DepartmentID = &id
+	}
+	if raw := c.Query("level"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 100 || v > 900 {
+			return errors.BadRequest("invalid level (100-900 expected)", nil)
+		}
+		lvl := int32(v)
+		f.Level = &lvl
+	}
+	if raw := c.Query("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 {
+			return errors.BadRequest("invalid limit", nil)
+		}
+		if v > 100 {
+			v = 100
+		}
+		f.Limit = int32(v)
+	}
+
+	items, err := h.service.ListStudents(c.UserContext(), claims.Role, f)
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"data": items, "count": len(items)})
 }
 
 func (h *Handler) handleGetMe(c *fiber.Ctx) error {
@@ -244,7 +290,7 @@ func (h *Handler) handleListLecturers(c *fiber.Ctx) error {
 		deptID = &parsed
 	}
 
-	items, err := h.service.ListLecturers(c.UserContext(), actorID, claims.Role, deptID)
+	items, err := h.service.ListLecturers(c.UserContext(), actorID, claims.Role, deptID, c.Query("role"))
 	if err != nil {
 		return err
 	}

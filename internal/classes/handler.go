@@ -42,6 +42,8 @@ type UpdateClassRequest struct {
 type EnrolRequest struct {
 	StudentID  *string  `json:"student_id" validate:"omitempty,uuid"`
 	StudentIDs []string `json:"student_ids" validate:"omitempty,dive,uuid"`
+	MatricNos  []string `json:"matric_nos" validate:"omitempty,dive,min=3,max=50"`
+	Emails     []string `json:"emails" validate:"omitempty,dive,email"`
 	Reason     string   `json:"reason"`
 }
 
@@ -275,8 +277,18 @@ func (h *Handler) handleEnrolStudents(c *fiber.Ctx) error {
 		}
 		ids = append(ids, id)
 	}
+	identifiers := make([]string, 0, len(req.MatricNos)+len(req.Emails))
+	identifiers = append(identifiers, req.MatricNos...)
+	identifiers = append(identifiers, req.Emails...)
+	if len(identifiers) > 0 {
+		resolved, err := h.service.ResolveStudentIdentifiers(c.UserContext(), identifiers)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, resolved...)
+	}
 	if len(ids) == 0 {
-		return errors.BadRequest("student_id or student_ids is required", nil)
+		return errors.BadRequest("one of student_id, student_ids, matric_nos or emails is required", nil)
 	}
 
 	res, err := h.service.EnrolStudents(c.UserContext(), actor, classID, ids, req.Reason)

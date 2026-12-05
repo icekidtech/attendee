@@ -80,14 +80,6 @@ type CreateAcademicSessionRequest struct {
 	EndDate   time.Time `json:"end_date" validate:"required"`
 }
 
-type CreateAdminRequest struct {
-	FirstName  string  `json:"first_name" validate:"required,min=2,max=100"`
-	LastName   string  `json:"last_name" validate:"required,min=2,max=100"`
-	OtherNames *string `json:"other_names" validate:"omitempty,max=100"`
-	Email      string  `json:"email" validate:"required,email"`
-	Password   string  `json:"password" validate:"required,min=8,max=128"`
-}
-
 func (h *Handler) RegisterPublicRoutes(api fiber.Router) {
 	api.Get("/academic-sessions/active", h.handleGetActiveAcademicSession)
 }
@@ -131,12 +123,6 @@ func (h *Handler) RegisterRoutes(protected fiber.Router) {
 	sg.Put("/:id/activate", auth.RequireRole(models.RoleSuperAdmin), h.handleActivateAcademicSession)
 	sg.Delete("/:id", auth.RequireRole(models.RoleSuperAdmin), h.handleDeleteAcademicSession)
 
-	// Legacy /admins endpoints
-	admins := protected.Group("/admins")
-	admins.Post("", auth.RequireRole(models.RoleSuperAdmin), h.handleCreateAdmin)
-	admins.Get("", auth.RequireRole(models.RoleSuperAdmin), h.handleListAdmins)
-	admins.Get("/:id", auth.RequireRole(models.RoleSuperAdmin), h.handleGetAdmin)
-	admins.Delete("/:id", auth.RequireRole(models.RoleSuperAdmin), h.handleDeactivateAdmin)
 }
 
 func actorIDFromCtx(c *fiber.Ctx) (uuid.UUID, error) {
@@ -555,58 +541,4 @@ func (h *Handler) handleDeleteAcademicSession(c *fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"message": "session deleted successfully"})
-}
-
-func (h *Handler) handleCreateAdmin(c *fiber.Ctx) error {
-	actorID, err := actorIDFromCtx(c)
-	if err != nil {
-		return err
-	}
-	var req CreateAdminRequest
-	if err := c.BodyParser(&req); err != nil {
-		return errors.BadRequest("invalid request body", nil)
-	}
-	if errs, _ := validation.ValidateStruct(req); len(errs) > 0 {
-		return errors.ValidationError("validation failed", errs)
-	}
-	res, err := h.service.CreateAdmin(c.UserContext(), actorID, req.FirstName, req.LastName, req.OtherNames, req.Email, req.Password)
-	if err != nil {
-		return err
-	}
-	return c.Status(fiber.StatusCreated).JSON(res)
-}
-
-func (h *Handler) handleListAdmins(c *fiber.Ctx) error {
-	items, err := h.service.ListAdmins(c.UserContext())
-	if err != nil {
-		return err
-	}
-	return c.JSON(fiber.Map{"data": items, "count": len(items)})
-}
-
-func (h *Handler) handleGetAdmin(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return errors.BadRequest("invalid admin id", nil)
-	}
-	res, err := h.service.GetAdmin(c.UserContext(), id)
-	if err != nil {
-		return err
-	}
-	return c.JSON(res)
-}
-
-func (h *Handler) handleDeactivateAdmin(c *fiber.Ctx) error {
-	actorID, err := actorIDFromCtx(c)
-	if err != nil {
-		return err
-	}
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return errors.BadRequest("invalid admin id", nil)
-	}
-	if err := h.service.DeactivateAdmin(c.UserContext(), actorID, id); err != nil {
-		return err
-	}
-	return c.JSON(fiber.Map{"message": "admin deactivated successfully"})
 }

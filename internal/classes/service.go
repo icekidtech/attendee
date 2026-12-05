@@ -476,6 +476,35 @@ func (s *Service) ListEnrolments(ctx context.Context, actor ledger.Actor, classI
 	return out, nil
 }
 
+// ResolveStudentIdentifiers maps matric numbers / emails to student IDs so
+// staff can enrol students using identifiers they actually know. Any
+// identifier that does not resolve to an existing STUDENT fails the whole
+// request with 404 and lists the unresolved values.
+func (s *Service) ResolveStudentIdentifiers(ctx context.Context, identifiers []string) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(identifiers))
+	notFound := []string{}
+	for _, raw := range identifiers {
+		ident := strings.TrimSpace(raw)
+		if ident == "" {
+			continue
+		}
+		u, err := s.queries.GetUserByIdentifier(ctx, sql.NullString{String: ident, Valid: true})
+		if err == sql.ErrNoRows || (err == nil && u.Role != sqlc.UserRoleSTUDENT) {
+			notFound = append(notFound, ident)
+			continue
+		} else if err != nil {
+			return nil, errors.DatabaseError("failed to look up student")
+		}
+		ids = append(ids, u.ID)
+	}
+	if len(notFound) > 0 {
+		return nil, errors.Custom(404, errors.CodeNotFound, "some students could not be found", map[string]interface{}{
+			"not_found": notFound,
+		})
+	}
+	return ids, nil
+}
+
 func (s *Service) EnrolStudents(ctx context.Context, actor ledger.Actor, classID uuid.UUID, studentIDs []uuid.UUID, reason string) (map[string]interface{}, error) {
 	cls, err := s.queries.GetClassDetailByID(ctx, classID)
 	if err == sql.ErrNoRows {

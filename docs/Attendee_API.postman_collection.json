@@ -113,6 +113,17 @@
           "response": []
         },
         {
+          "name": "Request Password Reset (Alias)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"ada@student.edu\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/password/request", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "request"]},
+            "description": "Alias of POST /auth/forgot-password. Always returns a generic message and sends any reset link via email."
+          },
+          "response": []
+        },
+        {
           "name": "Verify Reset Token",
           "request": {
             "method": "POST",
@@ -131,6 +142,17 @@
             "body": {"mode": "raw", "raw": "{\n  \"token\": \"token-from-email\",\n  \"new_password\": \"NewSecurePass123\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/reset-password", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "reset-password"]},
             "description": "Completes password reset using the emailed token and revokes all active refresh tokens. (Legacy alias: POST /api/v1/auth/password/reset)"
+          },
+          "response": []
+        },
+        {
+          "name": "Reset Password (Alias)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"token\": \"token-from-email\",\n  \"new_password\": \"NewSecurePass123\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/password/reset", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "reset"]},
+            "description": "Alias of POST /auth/reset-password. Completes password reset and revokes active refresh tokens."
           },
           "response": []
         },
@@ -195,6 +217,15 @@
           "response": []
         },
         {
+          "name": "Get Signed Profile Picture",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/api/v1/media/pictures/:filename?expires={{picture_expires}}&sig={{picture_sig}}", "host": ["{{base_url}}"], "path": ["api", "v1", "media", "pictures", ":filename"], "query": [{"key": "expires", "value": "{{picture_expires}}"}, {"key": "sig", "value": "{{picture_sig}}"}], "variable": [{"key": "filename", "value": ""}]},
+            "description": "Retrieves a profile picture using the filename, expiration, and signature returned by a signed picture URL."
+          },
+          "response": []
+        },
+        {
           "name": "Register Check-In Device",
           "request": {
             "method": "POST",
@@ -253,12 +284,22 @@
           "response": []
         },
         {
+          "name": "List Students",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/students?q=ada", "host": ["{{base_url}}"], "path": ["api", "v1", "students"], "query": [{"key": "q", "value": "ada", "description": "Partial name, matric number, or email search"}, {"key": "department_id", "value": "", "disabled": true}, {"key": "level", "value": "", "disabled": true}, {"key": "matric_no", "value": "", "disabled": true}, {"key": "email", "value": "", "disabled": true}, {"key": "limit", "value": "50", "disabled": true}]},
+            "description": "Searches the student directory for enrolment. SUPER_ADMIN and ADMIN may search freely. HOD and LECTURER must provide at least one filter. Supports q, matric_no, email, department_id, and level; returns at most 100 records."
+          },
+          "response": []
+        },
+        {
           "name": "List Lecturers",
           "request": {
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/lecturers", "host": ["{{base_url}}"], "path": ["api", "v1", "lecturers"], "query": [{"key": "department_id", "value": "", "disabled": true}]},
-            "description": "Lists lecturers (SUPER_ADMIN all/filtered; HOD own department)."
+            "url": {"raw": "{{base_url}}/api/v1/lecturers", "host": ["{{base_url}}"], "path": ["api", "v1", "lecturers"], "query": [{"key": "department_id", "value": "", "disabled": true}, {"key": "role", "value": "HOD", "disabled": true}]},
+            "description": "Lists lecturers and HODs (SUPER_ADMIN all/filtered; HOD own department). Supports optional role=LECTURER or role=HOD."
           },
           "response": []
         },
@@ -660,9 +701,9 @@
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"reason\": \"Course registration\"\n}"},
+            "body": {"mode": "raw", "raw": "{\n  \"matric_nos\": [\"{{student_matric_no}}\"],\n  \"emails\": [],\n  \"reason\": \"Course registration\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/classes/:id/enrolments", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "enrolments"], "variable": [{"key": "id", "value": ""}]},
-            "description": "Appends ENROL entry to enrolment_ledger for student_id or student_ids[]."
+            "description": "Appends ENROL entries. Accepts student_id, student_ids, matric_nos, or emails."
           },
           "response": []
         },
@@ -784,7 +825,7 @@
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
             "body": {"mode": "raw", "raw": "{\n  \"results\": [\n    {\"student_id\": \"{{student_id}}\", \"ledger_entry_id\": \"{{entry_id}}\", \"present\": false, \"reason\": \"Not physically in hall\"}\n  ]\n}"},
             "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check/result", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check", "result"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
-            "description": "For any student marked present=false, appends VOID + FLAG entries and emits an ATTENDANCE_VOIDED notification event."
+            "description": "Validates each ledger entry belongs to the supplied student and session, is a check-in or manual mark, and has not already been voided before recording a result."
           },
           "response": []
         }

@@ -64,6 +64,7 @@ type InviteResult struct {
 	DepartmentID   *string    `json:"department_id,omitempty"`
 	ExpiresAt      time.Time  `json:"expires_at"`
 	AcceptedAt     *time.Time `json:"accepted_at,omitempty"`
+	AcceptedUserID *string    `json:"accepted_user_id,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	InviteToken    string     `json:"invite_token,omitempty"`
 }
@@ -610,6 +611,10 @@ func (s *Service) ListInvites(ctx context.Context, actorID uuid.UUID, actorRole 
 		if r.AcceptedAt.Valid {
 			t := r.AcceptedAt.Time.UTC()
 			item.AcceptedAt = &t
+		}
+		if r.AcceptedUserID.Valid {
+			v := r.AcceptedUserID.UUID.String()
+			item.AcceptedUserID = &v
 		}
 		out = append(out, item)
 	}

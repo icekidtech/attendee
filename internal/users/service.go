@@ -17,11 +17,11 @@ import (
 )
 
 type Service struct {
-	database    *db.DB
-	queries     *sqlc.Queries
-	ledgerSvc   *ledger.Service
-	authSvc     *auth.Service
-	storage     *PictureStorage
+	database  *db.DB
+	queries   *sqlc.Queries
+	ledgerSvc *ledger.Service
+	authSvc   *auth.Service
+	storage   *PictureStorage
 }
 
 func NewService(database *db.DB, ledgerSvc *ledger.Service, authSvc *auth.Service, storage *PictureStorage) *Service {
@@ -370,7 +370,11 @@ func (s *Service) RegisterDevice(ctx context.Context, userID uuid.UUID, in Regis
 	return deviceToDTO(dev), nil
 }
 
-func (s *Service) ListLecturers(ctx context.Context, actorID uuid.UUID, actorRole models.UserRole, filterDeptID *uuid.UUID) ([]LecturerDTO, error) {
+func (s *Service) ListLecturers(ctx context.Context, actorID uuid.UUID, actorRole models.UserRole, filterDeptID *uuid.UUID, roleFilter string) ([]LecturerDTO, error) {
+	roleFilter = strings.ToUpper(strings.TrimSpace(roleFilter))
+	if roleFilter != "" && roleFilter != string(models.RoleLecturer) && roleFilter != string(models.RoleHOD) {
+		return nil, errors.BadRequest("role must be LECTURER or HOD", nil)
+	}
 	var deptNull uuid.NullUUID
 	switch actorRole {
 	case models.RoleSuperAdmin, models.RoleAdmin:
@@ -394,6 +398,9 @@ func (s *Service) ListLecturers(ctx context.Context, actorID uuid.UUID, actorRol
 
 	out := make([]LecturerDTO, 0, len(rows))
 	for _, r := range rows {
+		if roleFilter != "" && string(r.Role) != roleFilter {
+			continue
+		}
 		dto := LecturerDTO{
 			ID:        r.ID.String(),
 			Role:      string(r.Role),

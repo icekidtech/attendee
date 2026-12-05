@@ -88,6 +88,28 @@ SET
   updated_at = now()
 RETURNING user_id, phone, faculty_id, department_id, level, picture_url, completed_at, created_at, updated_at;
 
+-- name: ListStudents :many
+SELECT
+  u.id, u.first_name, u.last_name, u.other_names, u.email, u.matric_no, u.is_active,
+  u.enrollment_year, u.created_at,
+  p.faculty_id, p.department_id, d.name AS department_name, p.level, p.completed_at
+FROM users u
+LEFT JOIN profiles p ON u.id = p.user_id
+LEFT JOIN departments d ON p.department_id = d.id
+WHERE u.role = 'STUDENT'
+  AND (sqlc.narg(department_id)::uuid IS NULL OR p.department_id = sqlc.narg(department_id)::uuid)
+  AND (sqlc.narg(level)::int IS NULL OR p.level = sqlc.narg(level)::int)
+  AND (sqlc.narg(matric_no)::text IS NULL OR u.matric_no = sqlc.narg(matric_no)::text)
+  AND (sqlc.narg(email)::text IS NULL OR lower(u.email::text) = lower(sqlc.narg(email)::text))
+  AND (
+    sqlc.narg(q)::text IS NULL
+    OR u.matric_no ILIKE '%' || sqlc.narg(q)::text || '%'
+    OR u.email::text ILIKE '%' || sqlc.narg(q)::text || '%'
+    OR CONCAT_WS(' ', u.first_name, u.last_name, u.other_names) ILIKE '%' || sqlc.narg(q)::text || '%'
+  )
+ORDER BY u.last_name ASC, u.first_name ASC
+LIMIT sqlc.arg(page_limit);
+
 -- name: UpdateUserEnrollmentYear :exec
 UPDATE users
 SET enrollment_year = $2, updated_at = now()
