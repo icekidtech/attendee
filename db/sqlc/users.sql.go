@@ -13,6 +13,47 @@ import (
 	"github.com/google/uuid"
 )
 
+const adminUpdateStudentProfile = `-- name: AdminUpdateStudentProfile :one
+INSERT INTO profiles (user_id, faculty_id, department_id, level)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET
+  faculty_id = EXCLUDED.faculty_id,
+  department_id = EXCLUDED.department_id,
+  level = EXCLUDED.level,
+  updated_at = now()
+RETURNING user_id, phone, faculty_id, department_id, level, picture_url, completed_at, created_at, updated_at
+`
+
+type AdminUpdateStudentProfileParams struct {
+	UserID       uuid.UUID     `json:"user_id"`
+	FacultyID    uuid.NullUUID `json:"faculty_id"`
+	DepartmentID uuid.NullUUID `json:"department_id"`
+	Level        sql.NullInt32 `json:"level"`
+}
+
+func (q *Queries) AdminUpdateStudentProfile(ctx context.Context, arg AdminUpdateStudentProfileParams) (Profile, error) {
+	row := q.db.QueryRowContext(ctx, adminUpdateStudentProfile,
+		arg.UserID,
+		arg.FacultyID,
+		arg.DepartmentID,
+		arg.Level,
+	)
+	var i Profile
+	err := row.Scan(
+		&i.UserID,
+		&i.Phone,
+		&i.FacultyID,
+		&i.DepartmentID,
+		&i.Level,
+		&i.PictureUrl,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deactivateUserDevices = `-- name: DeactivateUserDevices :exec
 UPDATE user_devices
 SET is_active = FALSE, revoked_at = now()
@@ -315,6 +356,22 @@ func (q *Queries) UpdateProfilePicture(ctx context.Context, arg UpdateProfilePic
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateUserEnrollmentYear = `-- name: UpdateUserEnrollmentYear :exec
+UPDATE users
+SET enrollment_year = $2, updated_at = now()
+WHERE id = $1
+`
+
+type UpdateUserEnrollmentYearParams struct {
+	ID             uuid.UUID     `json:"id"`
+	EnrollmentYear sql.NullInt32 `json:"enrollment_year"`
+}
+
+func (q *Queries) UpdateUserEnrollmentYear(ctx context.Context, arg UpdateUserEnrollmentYearParams) error {
+	_, err := q.db.ExecContext(ctx, updateUserEnrollmentYear, arg.ID, arg.EnrollmentYear)
+	return err
 }
 
 const upsertProfileBio = `-- name: UpsertProfileBio :one

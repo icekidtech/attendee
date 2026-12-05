@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "attendee-api-collection",
     "name": "Attendee API",
-    "description": "School attendance management backend API with full RBAC permission system. Supports 3 user roles: SUPER_ADMIN (full access), ADMIN (department/course management), STUDENT (check-in + own data). Organized by Admin and Student access levels.",
+    "description": "School-wide Attendance System Backend API (Go, Fiber, PostgreSQL, SQLC).\n\nRoles:\n- SUPER_ADMIN: Full platform control, faculties, departments, HOD assignment/invites, school settings, academic sessions, school-wide reports, any-window ledger corrections.\n- HOD: Department-scoped course/class/lecturer/venue management, lecturer invites, department reports, post-window ledger corrections, department audit logs.\n- LECTURER: Own class schedules, enrolments, attendance sessions, live stats, spot-checks, manual marks, within-window ledger corrections, class reports.\n- STUDENT: Self-signup, bio & picture onboarding, primary device registration, check-in, own attendance & nearby-classes discovery.\n\nConventions:\n- Auth: Bearer JWT access token (15m TTL) + rotating refresh token (7d TTL).\n- Errors: Unified JSON shape {\"code\": \"<machine_code>\", \"message\": \"...\", \"details\": ...}. Validation failures return 400 Bad Request with code \"validation_error\".\n- Time: All timestamps are stored and returned in UTC RFC 3339.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Health",
-      "description": "Service health and readiness checks for monitoring and load balancing",
+      "name": "Health & Observability",
+      "description": "Public service health, readiness, and metrics endpoints.",
       "item": [
         {
           "name": "Health Check",
@@ -16,7 +16,7 @@
             "method": "GET",
             "header": [],
             "url": {"raw": "{{base_url}}/health", "host": ["{{base_url}}"], "path": ["health"]},
-            "description": "Service health check - returns 200 OK if the service is running and healthy. No authentication required."
+            "description": "Liveness probe. Public, no authentication required. Returns 200 OK."
           },
           "response": []
         },
@@ -26,7 +26,17 @@
             "method": "GET",
             "header": [],
             "url": {"raw": "{{base_url}}/ready", "host": ["{{base_url}}"], "path": ["ready"]},
-            "description": "Readiness check - verifies database connection and service readiness. Returns 200 if ready, 503 if database is unavailable. Use this for load balancer health checks. No authentication required."
+            "description": "Readiness probe verifying PostgreSQL connectivity. Public, no authentication required. Returns 200 if ready or 503 if unavailable."
+          },
+          "response": []
+        },
+        {
+          "name": "Metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/metrics", "host": ["{{base_url}}"], "path": ["metrics"]},
+            "description": "Lightweight runtime metrics (uptime, requests_total, errors_5xx_total, checkins_total, checkin_avg_ms). Public."
           },
           "response": []
         }
@@ -34,38 +44,38 @@
     },
     {
       "name": "Authentication",
-      "description": "Authentication endpoints for student and admin login/signup, token refresh",
+      "description": "Public authentication, token rotation, logout, password reset, and invite acceptance endpoints.",
       "item": [
         {
           "name": "Student Sign Up",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"first_name\": \"John\", \"last_name\": \"Doe\", \"other_names\": \"Michael\", \"email\": \"john.doe@example.com\", \"password\": \"SecurePass123\", \"matric_no\": \"CS/2021/0001\"}"},
+            "body": {"mode": "raw", "raw": "{\n  \"first_name\": \"Ada\",\n  \"last_name\": \"Lovelace\",\n  \"other_names\": \"Augusta\",\n  \"email\": \"ada@student.edu\",\n  \"password\": \"SecurePass123\",\n  \"matric_no\": \"CSC/2026/001\",\n  \"enrollment_year\": 2026\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/signup", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "signup"]},
-            "description": "Student signup endpoint - creates a new STUDENT account. No authentication required. Any user can self-register as a student. Returns user details and JWT tokens (access_token with 15m TTL and refresh_token with 7d TTL). Sends welcome email after signup.\n\nParameters:\n- first_name (required): 2-100 characters\n- last_name (required): 2-100 characters\n- other_names (optional): 0-100 characters\n- email (required): valid email, must be unique\n- password (required): 8-128 characters\n- matric_no (optional): 0-50 characters, university ID\n\nSuccess Response: 201 Created\nError Codes: 409 Conflict (email exists), 422 Validation Error"
+            "description": "Self-registration for STUDENT accounts. Requires matric_no. Optional enrollment_year defaults to the active academic session year (or current UTC year). Returns user and token pair (201 Created). Validation errors return 400 Bad Request; duplicate email/matric returns 409 Conflict."
           },
           "response": []
         },
         {
-          "name": "Student Login",
+          "name": "Login",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"email\": \"john.doe@example.com\", \"password\": \"SecurePass123\"}"},
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"ada@student.edu\",\n  \"password\": \"SecurePass123\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/login", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "login"]},
-            "description": "Student login endpoint - authenticates STUDENT users and returns JWT tokens. Any STUDENT role user can login. User account must be active (is_active=true). No authentication required.\n\nParameters:\n- email (required): registered email address\n- password (required): account password\n\nSuccess Response: 200 OK with tokens\nError Codes: 401 Unauthorized (invalid credentials or inactive account), 422 Validation Error\n\nToken Details:\n- access_token: 15 minute TTL, use in Authorization header\n- refresh_token: 7 day TTL, use to get new access_token"
+            "description": "Authenticates any active account (STUDENT, LECTURER, HOD, SUPER_ADMIN) and issues access + rotating refresh tokens."
           },
           "response": []
         },
         {
-          "name": "Admin Login",
+          "name": "Staff / Admin Login",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"email\": \"admin@example.com\", \"password\": \"AdminPass123\"}"},
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"superadmin@school.edu\",\n  \"password\": \"AdminPass123\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/admin/login", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "admin", "login"]},
-            "description": "Admin login endpoint - authenticates SUPER_ADMIN and ADMIN users exclusively. Regular STUDENT accounts cannot use this endpoint and will receive 401 Unauthorized. Only admin role users (SUPER_ADMIN, ADMIN) can access this. User account must be active (is_active=true). No authentication required.\n\nParameters:\n- email (required): registered admin email address\n- password (required): account password\n\nSuccess Response: 200 OK with tokens\nError Codes: 401 Unauthorized (invalid credentials, not admin role, or inactive account), 422 Validation Error\n\nToken Details:\n- access_token: 15 minute TTL, use in Authorization header for admin endpoints\n- refresh_token: 7 day TTL, use to get new access_token"
+            "description": "Staff login endpoint for SUPER_ADMIN, HOD, and LECTURER accounts. STUDENT accounts are rejected with 401 Unauthorized."
           },
           "response": []
         },
@@ -74,20 +84,31 @@
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"refresh_token\": \"{{refresh_token}}\"}"},
+            "body": {"mode": "raw", "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/refresh", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "refresh"]},
-            "description": "Token refresh endpoint - exchanges a valid refresh token for a new access token. Use this when access_token expires. Works for both student and admin tokens. No Bearer authentication required, but the refresh_token must be valid and not expired.\n\nParameters:\n- refresh_token (required): valid refresh token from previous login/refresh\n\nSuccess Response: 200 OK with new tokens\nError Codes: 401 Unauthorized (invalid or expired refresh token), 422 Validation Error"
+            "description": "Exchanges a valid refresh token for a rotated access/refresh token pair. Replaying an already-rotated token revokes the entire token family and returns 401."
           },
           "response": []
         },
         {
-          "name": "Request Password Reset",
+          "name": "Logout",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"email\": \"john.doe@example.com\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/auth/password/request", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "request"]},
-            "description": "Request password reset - generates a reset token and sends reset link via email. Always returns 200 (even if email not found) for security. No authentication required.\n\nParameters:\n- email (required): registered email address\n\nSuccess Response: 200 OK (always, regardless of whether email exists)\nResponse includes reset token for verification"
+            "body": {"mode": "raw", "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/logout", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "logout"]},
+            "description": "Revokes the submitted refresh_token (or all active refresh tokens for the caller if a Bearer token is supplied without a body)."
+          },
+          "response": []
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"ada@student.edu\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/forgot-password", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "forgot-password"]},
+            "description": "Sends a password reset link exclusively via email and always returns 200 OK with a generic message so account existence is never leaked. Reset tokens are never returned in the HTTP response. (Legacy alias: POST /api/v1/auth/password/request)"
           },
           "response": []
         },
@@ -96,9 +117,9 @@
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"token\": \"your-reset-token-here\"}"},
+            "body": {"mode": "raw", "raw": "{\n  \"token\": \"token-from-email\"\n}"},
             "url": {"raw": "{{base_url}}/api/v1/auth/password/verify", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "verify"]},
-            "description": "Verify reset token - checks if reset token is valid and not expired. No authentication required.\n\nParameters:\n- token (required): reset token from password reset email\n\nSuccess Response: 200 OK with user info\nError Codes: 400 Bad Request (invalid or expired token), 401 Unauthorized"
+            "description": "Validates whether a password reset token from email is valid and unexpired."
           },
           "response": []
         },
@@ -107,401 +128,589 @@
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"token\": \"your-reset-token-here\", \"new_password\": \"NewSecurePass123\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/auth/password/reset", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "password", "reset"]},
-            "description": "Reset password - completes password reset by updating password with valid reset token. No authentication required.\n\nParameters:\n- token (required): reset token from password reset email\n- new_password (required): 8-128 characters, new password\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (invalid/expired token or weak password), 422 Validation Error"
+            "body": {"mode": "raw", "raw": "{\n  \"token\": \"token-from-email\",\n  \"new_password\": \"NewSecurePass123\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/reset-password", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "reset-password"]},
+            "description": "Completes password reset using the emailed token and revokes all active refresh tokens. (Legacy alias: POST /api/v1/auth/password/reset)"
+          },
+          "response": []
+        },
+        {
+          "name": "Accept Invite",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"token\": \"invite-token-from-email\",\n  \"first_name\": \"Alan\",\n  \"last_name\": \"Turing\",\n  \"password\": \"LectPass123!\",\n  \"phone\": \"+2348000000000\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/auth/accept-invite", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "accept-invite"]},
+            "description": "Completes onboarding for an invited HOD or LECTURER via a one-time token and returns the created user and JWT tokens."
           },
           "response": []
         }
       ]
     },
     {
-      "name": "Admin",
-      "description": "Admin-only endpoints for super admin access and administrative operations",
+      "name": "Current User & Profile (/me)",
+      "description": "Authenticated user endpoints. GET /me works for all roles (SUPER_ADMIN, HOD, LECTURER, STUDENT). Students may only edit email/phone via PUT /me and complete initial bio/picture/device onboarding for check-in.",
       "item": [
         {
-          "name": "Sessions",
-          "description": "Super Admin only - manage academic sessions (create, list, activate, delete). Session activation auto-updates all student levels.",
-          "item": [
-            {
-              "name": "Create Session",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"year\": 2024, \"semester\": 1, \"start_date\": \"2024-09-01T00:00:00Z\", \"end_date\": \"2024-12-31T23:59:59Z\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions"]},
-                "description": "Create academic session - creates a new academic session for a year and semester. Requires SUPER_ADMIN role. Session starts inactive until activated.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nRequest Body:\n- year (required): 1900-2100, academic year\n- semester (required): 1 or 2, semester number\n- start_date (required): ISO 8601 timestamp, session start\n- end_date (required): ISO 8601 timestamp, session end (must be after start_date)\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request (invalid dates), 401 Unauthorized, 403 Forbidden, 409 Conflict (session exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "List Sessions",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions"]},
-                "description": "List all sessions - retrieves all academic sessions sorted by year and semester (newest first). Only SUPER_ADMIN can list all sessions.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nReturns: Array of session objects with total count\nError Codes: 401 Unauthorized, 403 Forbidden"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Active Session",
-              "request": {
-                "method": "GET",
-                "header": [],
-                "url": {"raw": "{{base_url}}/api/v1/sessions/active", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", "active"]},
-                "description": "Get active session - retrieves the currently active academic session. This endpoint is public and does not require authentication. All users can check the active session.\n\nAuthentication Required: No\n\nSuccess Response: 200 OK with single session object\nError Codes: 404 Not Found (no active session)"
-              },
-              "response": []
-            },
-            {
-              "name": "Activate Session",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/sessions/:id/activate", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "activate"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-                "description": "Activate session - sets a session as active (deactivates all other sessions) and auto-updates all student levels based on current session year. Only one session can be active at a time. Requires SUPER_ADMIN role.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of session to activate\n\nAuto-Action: All student levels updated using formula: level = current_session_year - enrollment_year\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found"
-              },
-              "response": []
-            },
-            {
-              "name": "Delete Session",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/sessions/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-                "description": "Delete session - deletes a session permanently. Cannot delete active sessions. Requires SUPER_ADMIN role.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of session to delete (must not be active)\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (cannot delete active session), 401 Unauthorized, 403 Forbidden, 404 Not Found"
-              },
-              "response": []
-            }
-          ]
+          "name": "Get Current User",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
+            "description": "Returns the authenticated user, profile (with short-lived HMAC-signed picture URL if uploaded), bio_completed flag, and active_device. Works for all authenticated roles."
+          },
+          "response": []
         },
         {
-          "name": "Admin Management",
-          "description": "Super Admin only - create, list, view, and deactivate admin accounts",
-          "item": [
-            {
-              "name": "Create Admin",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"first_name\": \"Jane\", \"last_name\": \"Smith\", \"other_names\": \"Elizabeth\", \"email\": \"jane.smith@example.com\", \"password\": \"AdminPass123\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/admins", "host": ["{{base_url}}"], "path": ["api", "v1", "admins"]},
-                "description": "Create admin account - only SUPER_ADMIN can create new ADMIN users. All activity is logged to the activity ledger.\n\nPermission Required: SUPER_ADMIN role\n\nParameters:\n- first_name (required): 2-100 characters\n- last_name (required): 2-100 characters\n- other_names (optional): 0-100 characters\n- email (required): valid email, must be unique\n- password (required): 8-128 characters\n\nSuccess Response: 201 Created\nError Codes: 403 Forbidden (not Super Admin), 409 Conflict (email exists), 422 Validation Error, 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "List Admins",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/admins", "host": ["{{base_url}}"], "path": ["api", "v1", "admins"]},
-                "description": "List all active admins - retrieves all ADMIN users who are currently active (is_active=true), sorted by creation date. Only SUPER_ADMIN can access this.\n\nPermission Required: SUPER_ADMIN role\n\nResponse: Array of admin objects with count\nError Codes: 403 Forbidden (not Super Admin), 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Admin",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/admins/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "admins", ":id"], "variable": [{"key": "id", "value": "", "description": "Admin UUID"}]},
-                "description": "Get specific admin details - retrieves a single ADMIN user by their ID. Only SUPER_ADMIN can access this.\n\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of the admin user\n\nSuccess Response: 200 OK with admin object\nError Codes: 403 Forbidden (not Super Admin), 404 Not Found, 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Deactivate Admin",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/admins/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "admins", ":id"], "variable": [{"key": "id", "value": "", "description": "Admin UUID"}]},
-                "description": "Deactivate admin account - soft-deletes an ADMIN user by setting is_active=false. User data is retained for audit purposes. Super Admin cannot deactivate their own account. All activity is logged.\n\nPermission Required: SUPER_ADMIN role\n\nPath Parameters:\n- id (required): UUID of the admin user to deactivate\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (self-deactivation), 403 Forbidden, 404 Not Found, 401 Unauthorized"
-              },
-              "response": []
-            }
-          ]
+          "name": "Update Current User",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"ada.new@student.edu\",\n  \"phone\": \"+2348000000001\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
+            "description": "Updates authenticated user details. STUDENT accounts can only update email and phone (403 Forbidden if attempting to change first_name, last_name, or other_names)."
+          },
+          "response": []
         },
         {
-          "name": "Faculties",
-          "description": "Admin-only - manage faculties (create, read, update, delete)",
-          "item": [
-            {
-              "name": "List Faculties",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/faculties", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties"]},
-                "description": "List all faculties - retrieves all faculties in the system. Any authenticated user can read faculties.\n\nAuthentication Required: Yes (Bearer token)\n\nReturns: Array of faculty objects with total count\nError Codes: 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Create Faculty",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Faculty of Science\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/faculties", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties"]},
-                "description": "Create faculty - creates a new faculty. Requires CREATE_FACULTY permission (granted to SUPER_ADMIN and ADMIN roles).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_FACULTY\n\nRequest Body:\n- name (required): 2-200 characters, must be unique\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Faculty",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": "", "description": "Faculty UUID"}]},
-                "description": "Get specific faculty - retrieves a single faculty by ID. Any authenticated user can view faculties.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of faculty\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found"
-              },
-              "response": []
-            },
-            {
-              "name": "Update Faculty",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Faculty of Science and Technology\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": "", "description": "Faculty UUID"}]},
-                "description": "Update faculty - updates faculty name. Requires UPDATE_FACULTY permission (granted to SUPER_ADMIN and ADMIN roles).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_FACULTY\n\nPath Parameters:\n- id (required): UUID of faculty\n\nRequest Body:\n- name (required): 2-200 characters, must be unique\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Delete Faculty",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": "", "description": "Faculty UUID"}]},
-                "description": "Delete faculty - hard-deletes a faculty and all its associated departments, courses, etc. Requires DELETE_FACULTY permission (granted to SUPER_ADMIN and ADMIN roles). This action is permanent and cannot be undone.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_FACULTY\n\nPath Parameters:\n- id (required): UUID of faculty\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found\n\nWarning: This is a hard delete - all related departments and courses will be cascade-deleted. Activity is logged for audit purposes."
-              },
-              "response": []
-            }
-          ]
+          "name": "Complete Student Bio",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"phone\": \"+2348000000001\",\n  \"faculty_id\": \"{{faculty_id}}\",\n  \"department_id\": \"{{department_id}}\",\n  \"level\": 100\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/me/bio", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "bio"]},
+            "description": "Completes initial bio (phone, faculty_id, department_id, level). Once bio + picture are completed, student academic fields (faculty_id, department_id, level) are locked and can only be changed by SUPER_ADMIN or HOD via PUT /api/v1/users/:id/academic-profile."
+          },
+          "response": []
         },
         {
-          "name": "Departments",
-          "description": "Admin-only - manage departments (create, read, update, delete, assign HOD) with configurable years of study",
-          "item": [
-            {
-              "name": "List Departments",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/departments?faculty_id=", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"], "query": [{"key": "faculty_id", "value": "", "disabled": true, "description": "Filter by faculty ID (optional)"}]},
-                "description": "List departments - retrieves all departments, optionally filtered by faculty. Any authenticated user can read departments.\n\nAuthentication Required: Yes (Bearer token)\n\nQuery Parameters (optional):\n- faculty_id: UUID of faculty to filter departments by\n\nReturns: Array of department objects with total count (includes years_of_study field)\nError Codes: 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Create Department",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"faculty_id\": \"550e8400-e29b-41d4-a716-446655440010\", \"name\": \"Department of Computer Science\", \"years_of_study\": 4}"},
-                "url": {"raw": "{{base_url}}/api/v1/departments", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"]},
-                "description": "Create department - creates a new department under a faculty with configurable years of study (e.g., 3-year diploma, 4-year bachelor). Requires CREATE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_DEPARTMENT\n\nRequest Body:\n- faculty_id (required): UUID of parent faculty (must exist)\n- name (required): 2-200 characters, must be unique within faculty\n- years_of_study (required): 1-10, number of years for the program\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found (faculty), 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Department",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-                "description": "Get specific department - retrieves a single department by ID with years_of_study. Any authenticated user can view departments.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of department\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found"
-              },
-              "response": []
-            },
-            {
-              "name": "Update Department",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Department of Computer Science and Engineering\", \"hod_user_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"years_of_study\": 4}"},
-                "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-                "description": "Update department - updates department name, assigns HOD, and/or updates years of study. Requires UPDATE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_DEPARTMENT\n\nPath Parameters:\n- id (required): UUID of department\n\nRequest Body:\n- name (required): 2-200 characters, must be unique within faculty\n- hod_user_id (optional): UUID of user to assign as HOD (must be an ADMIN user)\n- years_of_study (optional): 1-10, number of years for the program\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Delete Department",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-                "description": "Delete department - hard-deletes a department and all associated courses, classes, enrollments, etc. Requires DELETE_DEPARTMENT permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_DEPARTMENT\n\nPath Parameters:\n- id (required): UUID of department\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found\n\nWarning: Hard delete cascades to all courses and classes in this department. Activity is logged for audit purposes."
-              },
-              "response": []
-            }
-          ]
+          "name": "Upload Profile Picture",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "formdata", "formdata": [{"key": "picture", "type": "file", "src": ""}]},
+            "url": {"raw": "{{base_url}}/api/v1/me/picture", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "picture"]},
+            "description": "Uploads JPEG/PNG/WEBP image (max 5MB, multipart field 'picture' or raw image body). Marks bio_completed=true once bio fields are also filled and returns a short-lived HMAC-signed URL."
+          },
+          "response": []
         },
         {
-          "name": "Courses",
-          "description": "Admin-only - manage courses (create, read, update, delete)",
-          "item": [
-            {
-              "name": "List Courses",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/courses?department_id=", "host": ["{{base_url}}"], "path": ["api", "v1", "courses"], "query": [{"key": "department_id", "value": "", "disabled": true, "description": "Filter by department ID (optional)"}]},
-                "description": "List courses - retrieves all courses, optionally filtered by department. Any authenticated user can read courses.\n\nAuthentication Required: Yes (Bearer token)\n\nQuery Parameters (optional):\n- department_id: UUID of department to filter courses by\n\nReturns: Array of course objects with total count\nError Codes: 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Create Course",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"department_id\": \"550e8400-e29b-41d4-a716-446655440020\", \"code\": \"CS101\", \"title\": \"Introduction to Computer Science\", \"credit_hours\": 3}"},
-                "url": {"raw": "{{base_url}}/api/v1/courses", "host": ["{{base_url}}"], "path": ["api", "v1", "courses"]},
-                "description": "Create course - creates a new course under a department. Requires CREATE_COURSE permission (Admin users only - STUDENT cannot create courses).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_COURSE (Admin only)\n\nRequest Body:\n- department_id (required): UUID of parent department (must exist)\n- code (required): 2-20 characters, course code (e.g., CS101)\n- title (required): 2-255 characters, course name\n- credit_hours (required): 1-10, number of credit hours\n\nSuccess Response: 201 Created\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden (not admin), 404 Not Found (department), 409 Conflict (code exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Course",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": "", "description": "Course UUID"}]},
-                "description": "Get specific course - retrieves a single course by ID. Any authenticated user can view courses.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of course\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found"
-              },
-              "response": []
-            },
-            {
-              "name": "Update Course",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"code\": \"CS101\", \"title\": \"Introduction to Computer Science and Programming\", \"credit_hours\": 4}"},
-                "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": "", "description": "Course UUID"}]},
-                "description": "Update course - updates course code, title, or credit hours. Requires UPDATE_COURSE permission (granted to SUPER_ADMIN and ADMIN roles).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_COURSE\n\nPath Parameters:\n- id (required): UUID of course\n\nRequest Body:\n- code (required): 2-20 characters\n- title (required): 2-255 characters\n- credit_hours (required): 1-10\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (code exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Delete Course",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": "", "description": "Course UUID"}]},
-                "description": "Delete course - hard-deletes a course and all associated classes and enrollments. Requires DELETE_COURSE permission (Admin only).\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_COURSE (Admin only)\n\nPath Parameters:\n- id (required): UUID of course\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden (not admin), 404 Not Found\n\nWarning: Hard delete cascades to all classes and enrollments in this course. Activity is logged for audit purposes."
-              },
-              "response": []
-            }
-          ]
-        },
-        {
-          "name": "Venues",
-          "description": "Admin-only - manage attendance venues (create, read, update, delete)",
-          "item": [
-            {
-              "name": "List Venues",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/venues", "host": ["{{base_url}}"], "path": ["api", "v1", "venues"]},
-                "description": "List all venues - retrieves all attendance venues/locations in the system. Any authenticated user can read venues.\n\nAuthentication Required: Yes (Bearer token)\n\nReturns: Array of venue objects with total count\nError Codes: 401 Unauthorized"
-              },
-              "response": []
-            },
-            {
-              "name": "Create Venue",
-              "request": {
-                "method": "POST",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Library - Ground Floor\", \"lat\": 6.5244, \"lng\": 3.6036, \"radius_m\": 50}"},
-                "url": {"raw": "{{base_url}}/api/v1/venues", "host": ["{{base_url}}"], "path": ["api", "v1", "venues"]},
-                "description": "Create venue - creates a new attendance venue/location with optional geofencing. Auto-generates a QR code secret for validation. Requires CREATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: CREATE_VENUE\n\nRequest Body:\n- name (required): 2-200 characters, venue name, must be unique\n- lat (optional): GPS latitude coordinate (decimal)\n- lng (optional): GPS longitude coordinate (decimal)\n- radius_m (optional): geofence radius in meters, 10-1000m\n\nSuccess Response: 201 Created with auto-generated QR secret\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Get Venue",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": "", "description": "Venue UUID"}]},
-                "description": "Get specific venue - retrieves a single venue by ID with its QR secret and geofencing details. Any authenticated user can view venues.\n\nAuthentication Required: Yes (Bearer token)\n\nPath Parameters:\n- id (required): UUID of venue\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 404 Not Found\n\nReturns: Complete venue object including QR secret for QR code generation."
-              },
-              "response": []
-            },
-            {
-              "name": "Update Venue",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"name\": \"Main Library\", \"lat\": 6.5244, \"lng\": 3.6036, \"radius_m\": 100}"},
-                "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": "", "description": "Venue UUID"}]},
-                "description": "Update venue - updates venue name and/or geofencing details. Requires UPDATE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: UPDATE_VENUE\n\nPath Parameters:\n- id (required): UUID of venue\n\nRequest Body:\n- name (required): 2-200 characters\n- lat (optional): GPS latitude\n- lng (optional): GPS longitude\n- radius_m (optional): 10-1000 meters\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request, 401 Unauthorized, 403 Forbidden, 404 Not Found, 409 Conflict (name exists), 422 Validation Error"
-              },
-              "response": []
-            },
-            {
-              "name": "Delete Venue",
-              "request": {
-                "method": "DELETE",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": "", "description": "Venue UUID"}]},
-                "description": "Delete venue - hard-deletes a venue. Cannot delete if venue is used in active classes. Requires DELETE_VENUE permission.\n\nAuthentication Required: Yes (Bearer token)\nPermission Required: DELETE_VENUE\n\nPath Parameters:\n- id (required): UUID of venue\n\nSuccess Response: 200 OK\nError Codes: 401 Unauthorized, 403 Forbidden, 404 Not Found\n\nWarning: Soft-deletes venue by marking in classes; hard delete is permanent."
-              },
-              "response": []
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Student",
-      "description": "Student-only endpoints for profile management and personal data access",
-      "item": [
-        {
-          "name": "User Profile",
-          "description": "Student endpoints - manage personal profile (email, phone only)",
-          "item": [
-            {
-              "name": "Get Current User",
-              "request": {
-                "method": "GET",
-                "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
-                "description": "Get current user profile - retrieves the authenticated user's details including profile info (level, faculty, department). Works for STUDENT, ADMIN, and SUPER_ADMIN roles.\n\nAuthentication Required: Yes (Bearer token)\n\nReturns: User object with associated profile\nError Codes: 401 Unauthorized, 404 Not Found"
-              },
-              "response": []
-            },
-            {
-              "name": "Update Profile (Email & Phone)",
-              "request": {
-                "method": "PUT",
-                "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-                "body": {"mode": "raw", "raw": "{\"email\": \"newemail@example.com\", \"phone\": \"+234-800-000-0000\"}"},
-                "url": {"raw": "{{base_url}}/api/v1/me", "host": ["{{base_url}}"], "path": ["api", "v1", "me"]},
-                "description": "Update profile - students can only update email and phone number. Identity fields (first_name, last_name, matric_no) are immutable and cannot be changed by students.\n\nAuthentication Required: Yes (Bearer token)\n\nRequest Body:\n- email (optional): valid email, must be unique\n- phone (optional): 0-20 characters\n\nNote: Students cannot update:\n- first_name, last_name, other_names (identity immutable)\n- level (auto-updated when session activates)\n- faculty_id, department_id (admin-only)\n\nSuccess Response: 200 OK\nError Codes: 400 Bad Request (attempting to change identity), 401 Unauthorized, 409 Conflict (email exists), 422 Validation Error"
-              },
-              "response": []
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Attendance",
-      "description": "Attendance tracking endpoints - sessions, check-ins, manual marks, spot-checks, corrections, and ledger retrieval",
-      "item": [
-        {
-          "name": "Create Attendance Session",
+          "name": "Register Check-In Device",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"class_id\": \"550e8400-e29b-41d4-a716-446655440030\", \"late_after_mins\": 5}"},
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:class_id/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":class_id", "attendance"], "variable": [{"key": "class_id", "value": "", "description": "Class UUID"}]},
-            "description": "Lecturer opens attendance session for a class. Generates 6-digit code (shown once), sets open/close window."
+            "body": {"mode": "raw", "raw": "{\n  \"device_id\": \"device-uuid-or-fingerprint\",\n  \"device_name\": \"Pixel 8\",\n  \"platform\": \"android\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/me/device", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "device"]},
+            "description": "Registers the student's primary check-in device (deactivating any prior active device). Required before POST /api/v1/sessions/:id/check-in."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Own Attendance & Summaries",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/me/attendance?limit=50", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "attendance"], "query": [{"key": "class_id", "value": "", "disabled": true}, {"key": "cursor", "value": "", "disabled": true}, {"key": "limit", "value": "50"}]},
+            "description": "Returns the student's per-class attendance percentages, eligibility against thresholds, and cursor-paginated attendance records."
+          },
+          "response": []
+        },
+        {
+          "name": "Discover Nearby Open Classes",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/me/nearby-classes?lat=6.5170&lng=3.3980&radius_m=250", "host": ["{{base_url}}"], "path": ["api", "v1", "me", "nearby-classes"], "query": [{"key": "lat", "value": "6.5170"}, {"key": "lng", "value": "3.3980"}, {"key": "radius_m", "value": "250"}]},
+            "description": "STUDENT-only ephemeral discovery of currently OPEN enrolled class sessions within discovery radius (default 250m, range 50-1000m). Sorted by distance_m ASC with in_checkin_range and already_checked_in flags. Coordinates are never persisted; session codes and QR secrets are never exposed."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Staff Invites & User Management",
+      "description": "SUPER_ADMIN and department-scoped HOD endpoints for inviting HODs/Lecturers, managing lecturers, and updating locked student academic profiles.",
+      "item": [
+        {
+          "name": "Create Invite",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"email\": \"lecturer@school.edu\",\n  \"role\": \"LECTURER\",\n  \"department_id\": \"{{department_id}}\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/invites", "host": ["{{base_url}}"], "path": ["api", "v1", "invites"]},
+            "description": "SUPER_ADMIN may invite HOD or LECTURER (department_id required). HOD may invite LECTURER in their own department. In production, the one-time invite token is delivered exclusively via email."
+          },
+          "response": []
+        },
+        {
+          "name": "List Invites",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/invites", "host": ["{{base_url}}"], "path": ["api", "v1", "invites"]},
+            "description": "Lists invites (all for SUPER_ADMIN, department-scoped for HOD)."
+          },
+          "response": []
+        },
+        {
+          "name": "List Lecturers",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/lecturers", "host": ["{{base_url}}"], "path": ["api", "v1", "lecturers"], "query": [{"key": "department_id", "value": "", "disabled": true}]},
+            "description": "Lists lecturers (SUPER_ADMIN all/filtered; HOD own department)."
+          },
+          "response": []
+        },
+        {
+          "name": "Create or Invite Lecturer",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"first_name\": \"Alan\",\n  \"last_name\": \"Turing\",\n  \"email\": \"alan@school.edu\",\n  \"department_id\": \"{{department_id}}\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/lecturers", "host": ["{{base_url}}"], "path": ["api", "v1", "lecturers"]},
+            "description": "Creates a LECTURER account (if password provided) or sends a one-time invite link (if password omitted). Scoped to HOD's department when called by HOD."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Student Academic Profile (Admin/HOD)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"faculty_id\": \"{{faculty_id}}\",\n  \"department_id\": \"{{department_id}}\",\n  \"level\": 200,\n  \"enrollment_year\": 2025\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/users/:id/academic-profile", "host": ["{{base_url}}"], "path": ["api", "v1", "users", ":id", "academic-profile"], "variable": [{"key": "id", "value": "", "description": "Student User UUID"}]},
+            "description": "Allows SUPER_ADMIN or department HOD to update a student's faculty_id, department_id, level, and optional enrollment_year after onboarding. Writes before/after audit entry to activity_ledger."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Academic Sessions (/academic-sessions)",
+      "description": "Academic calendar management (distinct from attendance /sessions/:id). GET /academic-sessions/active is public; create, list, activate, and delete require SUPER_ADMIN.",
+      "item": [
+        {
+          "name": "Get Active Academic Session (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/api/v1/academic-sessions/active", "host": ["{{base_url}}"], "path": ["api", "v1", "academic-sessions", "active"]},
+            "description": "Public endpoint (no authentication required) returning the currently active academic session."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Academic Session (Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"year\": 2026,\n  \"semester\": 1,\n  \"start_date\": \"2026-09-01T00:00:00Z\",\n  \"end_date\": \"2027-01-31T23:59:59Z\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/academic-sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "academic-sessions"]},
+            "description": "SUPER_ADMIN only. Creates an inactive academic session for (year, semester)."
+          },
+          "response": []
+        },
+        {
+          "name": "List Academic Sessions (Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/academic-sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "academic-sessions"]},
+            "description": "SUPER_ADMIN only. Lists all academic sessions ordered by year and semester descending."
+          },
+          "response": []
+        },
+        {
+          "name": "Activate Academic Session (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/academic-sessions/:id/activate", "host": ["{{base_url}}"], "path": ["api", "v1", "academic-sessions", ":id", "activate"], "variable": [{"key": "id", "value": "", "description": "Academic Session UUID"}]},
+            "description": "SUPER_ADMIN only. Marks session active (deactivating others) and updates student levels using LEAST(GREATEST(((session_year - enrollment_year) + 1) * 100, 100), department.years_of_study * 100) so first-year students are 100 level."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Academic Session (Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/academic-sessions/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "academic-sessions", ":id"], "variable": [{"key": "id", "value": "", "description": "Academic Session UUID"}]},
+            "description": "SUPER_ADMIN only. Permanently deletes an inactive academic session (returns 409 Conflict if active)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Organisation (Faculties, Departments, Courses, Venues, Settings)",
+      "description": "Read endpoints (GET) are available to any authenticated user (with venue qr_secret restricted to SUPER_ADMIN/HOD). Write endpoints enforce SUPER_ADMIN or department-scoped HOD permissions.",
+      "item": [
+        {
+          "name": "List Faculties",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/faculties", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties"]},
+            "description": "Lists all faculties. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Faculty (Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"name\": \"Faculty of Computing\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/faculties", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties"]},
+            "description": "Requires CREATE_FACULTY (SUPER_ADMIN)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Faculty",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Gets a faculty by ID. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Faculty (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"name\": \"Faculty of Computing and Informatics\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires UPDATE_FACULTY (SUPER_ADMIN)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Faculty (Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/faculties/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "faculties", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires DELETE_FACULTY (SUPER_ADMIN). Hard-deletes the faculty; returns 409 Conflict if departments exist."
+          },
+          "response": []
+        },
+        {
+          "name": "List Departments",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/departments", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"], "query": [{"key": "faculty_id", "value": "", "disabled": true}]},
+            "description": "Lists departments, optionally filtered by faculty_id. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Department (Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"faculty_id\": \"{{faculty_id}}\",\n  \"name\": \"Computer Science\",\n  \"years_of_study\": 4\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/departments", "host": ["{{base_url}}"], "path": ["api", "v1", "departments"]},
+            "description": "Requires CREATE_DEPARTMENT (SUPER_ADMIN)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Department",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Gets a department by ID. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Department (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"name\": \"Computer Science\",\n  \"years_of_study\": 4\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires UPDATE_DEPARTMENT (SUPER_ADMIN)."
+          },
+          "response": []
+        },
+        {
+          "name": "Assign Department HOD (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"hod_user_id\": \"{{hod_user_id}}\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/departments/:id/hod", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id", "hod"], "variable": [{"key": "id", "value": ""}]},
+            "description": "SUPER_ADMIN only. Assigns an active HOD user to the department and logs ASSIGN_HOD in role_ledger."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Department (Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "departments", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires DELETE_DEPARTMENT (SUPER_ADMIN). Hard-deletes the department; returns 409 Conflict if courses exist."
+          },
+          "response": []
+        },
+        {
+          "name": "List Courses",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/courses", "host": ["{{base_url}}"], "path": ["api", "v1", "courses"], "query": [{"key": "department_id", "value": "", "disabled": true}]},
+            "description": "Lists courses, optionally filtered by department_id. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Course (HOD / Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"department_id\": \"{{department_id}}\",\n  \"code\": \"CSC101\",\n  \"title\": \"Introduction to Algorithms\",\n  \"attendance_threshold_pct\": 75\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/courses", "host": ["{{base_url}}"], "path": ["api", "v1", "courses"]},
+            "description": "Requires CREATE_COURSE (SUPER_ADMIN or department-scoped HOD). Optional per-course overrides: attendance_threshold_pct, count_late_as_present, count_excused_as_present."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Course",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Gets a course by ID. Any authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Course (HOD / Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"code\": \"CSC101\",\n  \"title\": \"Algorithms & Data Structures\",\n  \"attendance_threshold_pct\": 80,\n  \"count_late_as_present\": true,\n  \"count_excused_as_present\": true\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires UPDATE_COURSE (SUPER_ADMIN or department-scoped HOD)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Course (HOD / Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/courses/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "courses", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires DELETE_COURSE (SUPER_ADMIN or department-scoped HOD). Hard-deletes the course; returns 409 Conflict if classes exist."
+          },
+          "response": []
+        },
+        {
+          "name": "List Venues",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/venues", "host": ["{{base_url}}"], "path": ["api", "v1", "venues"]},
+            "description": "Lists venues. Any authenticated user. qr_secret is included only for SUPER_ADMIN and HOD (redacted for STUDENT and LECTURER)."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Venue (HOD / Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"name\": \"LT 101\",\n  \"lat\": 6.5170,\n  \"lng\": 3.3980,\n  \"radius_m\": 50\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/venues", "host": ["{{base_url}}"], "path": ["api", "v1", "venues"]},
+            "description": "Requires CREATE_VENUE (SUPER_ADMIN or HOD). Generates a QR secret and returns an initial signed qr_payload for wall poster printing."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Venue",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Gets a venue by ID. qr_secret is returned only to SUPER_ADMIN and HOD (redacted for STUDENT and LECTURER)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Venue QR Payload (Staff)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/venues/:id/qr-payload", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id", "qr-payload"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Generates an HMAC-SHA256 signed QR payload for the venue wall poster. Available to SUPER_ADMIN, HOD, and LECTURER; never exposed to students."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Venue (HOD / Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"name\": \"LT 101 Main Hall\",\n  \"lat\": 6.5170,\n  \"lng\": 3.3980,\n  \"radius_m\": 75\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires UPDATE_VENUE (SUPER_ADMIN or HOD)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Venue (Super Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/venues/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "venues", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Requires DELETE_VENUE (SUPER_ADMIN). Permanently hard-deletes the venue; blocked with 409 Conflict if any class references this venue."
+          },
+          "response": []
+        },
+        {
+          "name": "Get School Settings",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/settings", "host": ["{{base_url}}"], "path": ["api", "v1", "settings"]},
+            "description": "Returns school-wide attendance policy defaults (attendance_threshold_pct, count_late_as_present, count_excused_as_present, lecturer_correction_window_days, default_session_duration_mins, gps_leniency_m, location_retention_days)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update School Settings (Super Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"attendance_threshold_pct\": 75,\n  \"lecturer_correction_window_days\": 7,\n  \"gps_leniency_m\": 25\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/settings", "host": ["{{base_url}}"], "path": ["api", "v1", "settings"]},
+            "description": "Requires MANAGE_SETTINGS (SUPER_ADMIN)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Classes & Enrolment Ledger",
+      "description": "Recurring classes and append-only student enrolments (ENROL / DROP ledger entries).",
+      "item": [
+        {
+          "name": "List Classes",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/classes", "host": ["{{base_url}}"], "path": ["api", "v1", "classes"], "query": [{"key": "department_id", "value": "", "disabled": true}, {"key": "lecturer_id", "value": "", "disabled": true}, {"key": "course_id", "value": "", "disabled": true}, {"key": "semester", "value": "", "disabled": true}]},
+            "description": "Scoped automatically by role: SUPER_ADMIN sees all, HOD sees own department, LECTURER sees own classes, STUDENT sees enrolled classes."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Class (HOD / Super Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"lecturer_id\": \"{{lecturer_id}}\",\n  \"venue_id\": \"{{venue_id}}\",\n  \"title\": \"CSC101 Lecture\",\n  \"semester\": \"2026/2027-1\",\n  \"schedule\": [\n    {\"weekday\": \"MON\", \"start_time\": \"09:00\", \"end_time\": \"11:00\"},\n    {\"weekday\": \"WED\", \"start_time\": \"09:00\", \"end_time\": \"11:00\"}\n  ]\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/classes", "host": ["{{base_url}}"], "path": ["api", "v1", "classes"]},
+            "description": "Requires CREATE_CLASS (SUPER_ADMIN or department-scoped HOD)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Class",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Gets class details. Scoped to SUPER_ADMIN, department HOD, owning LECTURER, or enrolled STUDENT."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Class",
+          "request": {
+            "method": "PUT",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"venue_id\": \"{{venue_id}}\",\n  \"title\": \"CSC101 Morning Group\",\n  \"schedule\": [\n    {\"weekday\": \"TUE\", \"start_time\": \"10:00\", \"end_time\": \"12:00\"}\n  ]\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Updates schedule, venue, title, semester (or lecturer_id by HOD/SUPER_ADMIN). Owning lecturer cannot reassign class ownership."
+          },
+          "response": []
+        },
+        {
+          "name": "List Class Enrolments",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/enrolments", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "enrolments"], "query": [{"key": "history", "value": "true", "disabled": true}], "variable": [{"key": "id", "value": ""}]},
+            "description": "Lists currently enrolled students from current_enrolments (or full append-only enrolment_ledger with ?history=true)."
+          },
+          "response": []
+        },
+        {
+          "name": "Enrol Student(s)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"reason\": \"Course registration\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/enrolments", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "enrolments"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Appends ENROL entry to enrolment_ledger for student_id or student_ids[]."
+          },
+          "response": []
+        },
+        {
+          "name": "Drop Student",
+          "request": {
+            "method": "DELETE",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/enrolments/:student", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "enrolments", ":student"], "variable": [{"key": "id", "value": ""}, {"key": "student", "value": ""}]},
+            "description": "Appends DROP entry to enrolment_ledger (never deletes ledger rows)."
+          },
+          "response": []
+        },
+        {
+          "name": "Import Enrolments (CSV)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "text/csv"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "matric_no,email\nCSC/2026/001,ada@student.edu\nCSC/2026/002,charles@student.edu"},
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/enrolments/import", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "enrolments", "import"], "variable": [{"key": "id", "value": ""}]},
+            "description": "Bulk enrols students from CSV (multipart field 'file' or raw text/csv body with matric_no and/or email columns)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Attendance Sessions & Check-In",
+      "description": "Attendance session lifecycle (/sessions/:id strictly refers to an attendance session UUID).",
+      "item": [
+        {
+          "name": "Open Attendance Session (Lecturer)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"duration_mins\": 15,\n  \"late_after_mins\": 10,\n  \"code_digits\": 6\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "sessions"], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Owning lecturer opens an attendance session for class :id. Class ID is passed in the path only. Generates a 4-6 digit code (default 6), stores it hashed, and returns plaintext session_code once."
+          },
+          "response": []
+        },
+        {
+          "name": "List Class Attendance Sessions",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/classes/:id/sessions", "host": ["{{base_url}}"], "path": ["api", "v1", "classes", ":id", "sessions"], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Lists attendance sessions for a class (scoped by role)."
           },
           "response": []
         },
@@ -510,8 +719,18 @@
           "request": {
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "attendance"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Get attendance session details (status, times, late threshold)."
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Retrieves attendance session details (never includes session_code)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Live Session Stats (JSON / SSE)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/live", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "live"], "query": [{"key": "stream", "value": "true", "disabled": true}], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Authenticated endpoint (owning LECTURER, dept HOD, or SUPER_ADMIN) returning live enrolled, checked_in, present, late, excused, absent, and flag counts. Supports SSE when Accept: text/event-stream or ?stream=true is sent."
           },
           "response": []
         },
@@ -520,18 +739,8 @@
           "request": {
             "method": "POST",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/close", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "close"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Close session. Auto-writes ABSENT entries for enrolled students with no attendance."
-          },
-          "response": []
-        },
-        {
-          "name": "Get Live Stats",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/live", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "live"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Get live attendance counts (enrolled, present, late, excused, absent, flags). PUBLIC endpoint."
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/close", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "close"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Closes the session and writes explicit ABSENT ledger entries for enrolled students with no effective status."
           },
           "response": []
         },
@@ -539,82 +748,99 @@
           "name": "Student Check-In",
           "request": {
             "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"session_code\": \"123456\", \"device_id\": \"device-id\", \"latitude\": 6.5244, \"longitude\": 3.3792, \"idempotency_key\": \"optional-key\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/check-in", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "check-in"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Student check-in during session. 8-layer validation: session open, enrolled, code match, device registered, device match, no device-share, no duplicate, idempotency. Returns PRESENT or LATE."
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}, {"key": "Idempotency-Key", "value": "unique-request-key"}],
+            "body": {"mode": "raw", "raw": "{\n  \"session_code\": \"123456\",\n  \"venue_qr_payload\": \"v1.venue-id.ts.hmac\",\n  \"device_id\": \"device-uuid-or-fingerprint\",\n  \"lat\": 6.5170,\n  \"lng\": 3.3980,\n  \"idempotency_key\": \"unique-request-key\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/check-in", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "check-in"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Student check-in enforcing 9 checks: (1) Idempotency-Key replay, (2) bio + picture completed, (3) session OPEN & within window (or client_timestamp within reconnect grace), (4) student enrolled, (5) no duplicate check-in, (6) session_code matches, (7) HMAC venue_qr_payload valid (when class has venue), (8) Haversine GPS distance within venue.radius_m + gps_leniency_m (when venue has lat/lng), (9) device_id matches registered device & unused by another student in this session. Suspicious rejections log FLAG entries."
           },
           "response": []
         },
         {
-          "name": "Manual Mark (Lecturer)",
+          "name": "Manual Marks (Lecturer)",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"student_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"status\": \"PRESENT\", \"reason\": \"Phone dead\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/manual-marks", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "manual-marks"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Lecturer marks student manually for exceptional cases (dead phone, etc.)."
+            "body": {"mode": "raw", "raw": "{\n  \"marks\": [\n    {\"student_id\": \"{{student_id}}\", \"status\": \"EXCUSED\", \"reason\": \"Dead phone battery\"}\n  ],\n  \"idempotency_key\": \"manual-key-1\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/manual-marks", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "manual-marks"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Owning lecturer appends MANUAL_MARK entries (PRESENT, LATE, EXCUSED, ABSENT) for enrolled students, including after the window within correction limits."
           },
           "response": []
         },
         {
-          "name": "Get Spot-Check Students",
-          "request": {
-            "method": "GET",
-            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check?count=5", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check"], "query": [{"key": "count", "value": "5"}], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Get N random checked-in students with pictures for lecturer verification."
-          },
-          "response": []
-        },
-        {
-          "name": "Report Spot-Check Result",
+          "name": "Spot-Check Sample (Lecturer)",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"student_id\": \"550e8400-e29b-41d4-a716-446655440100\", \"is_present\": false, \"reason\": \"Not in class\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check/result", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check", "result"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Report spot-check result. If not present, creates VOID + FLAG."
+            "body": {"mode": "raw", "raw": "{\n  \"count\": 5\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Selects N random checked-in students along with their signed profile picture URLs for physical verification."
           },
           "response": []
         },
         {
-          "name": "Get Session Ledger",
-          "request": {
-            "method": "GET",
-            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/ledger", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "ledger"], "variable": [{"key": "id", "value": "", "description": "Session UUID"}]},
-            "description": "Get full session ledger history with CHECK_IN, MANUAL_MARK, CORRECTION, VOID, FLAG entries."
-          },
-          "response": []
-        },
-        {
-          "name": "Correct Attendance Entry",
+          "name": "Submit Spot-Check Result (Lecturer)",
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"new_status\": \"EXCUSED\", \"reason\": \"Medical emergency\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/correct", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "correct"], "variable": [{"key": "entry_id", "value": "", "description": "Ledger Entry UUID"}]},
-            "description": "Correct attendance entry. Lecturer within window, HOD/Admin anytime. Creates CORRECTION entry."
-          },
-          "response": []
-        },
-        {
-          "name": "Void Attendance Entry",
-          "request": {
-            "method": "POST",
-            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "body": {"mode": "raw", "raw": "{\"reason\": \"Proxy sign-in confirmed\"}"},
-            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/void", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "void"], "variable": [{"key": "entry_id", "value": "", "description": "Ledger Entry UUID"}]},
-            "description": "Void attendance entry (fraud detected, etc.). Creates VOID entry."
+            "body": {"mode": "raw", "raw": "{\n  \"results\": [\n    {\"student_id\": \"{{student_id}}\", \"ledger_entry_id\": \"{{entry_id}}\", \"present\": false, \"reason\": \"Not physically in hall\"}\n  ]\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/spot-check/result", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "spot-check", "result"], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "For any student marked present=false, appends VOID + FLAG entries and emits an ATTENDANCE_VOIDED notification event."
           },
           "response": []
         }
       ]
     },
     {
-      "name": "Reports",
-      "description": "Attendance reporting and analytics endpoints",
+      "name": "Ledger & Audit",
+      "description": "Tamper-evident append-only ledger history, corrections, voids, and activity audit trail.",
+      "item": [
+        {
+          "name": "Get Session Ledger",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/sessions/:id/ledger?verify=true&limit=50", "host": ["{{base_url}}"], "path": ["api", "v1", "sessions", ":id", "ledger"], "query": [{"key": "cursor", "value": "", "disabled": true}, {"key": "limit", "value": "50"}, {"key": "verify", "value": "true"}], "variable": [{"key": "id", "value": "", "description": "Attendance Session UUID"}]},
+            "description": "Cursor-paginated session ledger history (CHECK_IN, MANUAL_MARK, CORRECTION, VOID, FLAG) with optional SHA-256 hash chain verification (?verify=true). Restricted to owning LECTURER, dept HOD, and SUPER_ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "Correct Ledger Entry",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"status\": \"EXCUSED\",\n  \"reason\": \"Verified medical note\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/correct", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "correct"], "variable": [{"key": "entry_id", "value": "", "description": "Target Ledger Entry UUID"}]},
+            "description": "Appends a CORRECTION entry referencing :entry_id and emits ATTENDANCE_CORRECTED. Lecturers may correct own sessions within lecturer_correction_window_days; HOD (own dept) and SUPER_ADMIN anytime. Students are always forbidden."
+          },
+          "response": []
+        },
+        {
+          "name": "Void Ledger Entry",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "body": {"mode": "raw", "raw": "{\n  \"reason\": \"Confirmed proxy sign-in\"\n}"},
+            "url": {"raw": "{{base_url}}/api/v1/ledger/:entry_id/void", "host": ["{{base_url}}"], "path": ["api", "v1", "ledger", ":entry_id", "void"], "variable": [{"key": "entry_id", "value": "", "description": "Target Ledger Entry UUID"}]},
+            "description": "Appends a VOID entry cancelling :entry_id and emits ATTENDANCE_VOIDED. Same role/window rules as Correct Ledger Entry."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Activity Audit Trail (HOD / Super Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/audit/activity?limit=50", "host": ["{{base_url}}"], "path": ["api", "v1", "audit", "activity"], "query": [{"key": "actor_id", "value": "", "disabled": true}, {"key": "entity", "value": "", "disabled": true}, {"key": "entity_id", "value": "", "disabled": true}, {"key": "action", "value": "", "disabled": true}, {"key": "from", "value": "", "disabled": true}, {"key": "to", "value": "", "disabled": true}, {"key": "cursor", "value": "", "disabled": true}, {"key": "limit", "value": "50"}]},
+            "description": "Cursor-paginated activity_ledger query (SUPER_ADMIN sees all; HOD sees own department) filterable by actor_id, entity, entity_id, action, and RFC 3339 from/to dates."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Reports & Exports",
+      "description": "Attendance analytics computed from current_attendance_status and current_enrolments, with CSV and PDF exports.",
       "item": [
         {
           "name": "Class Report",
@@ -622,7 +848,37 @@
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
             "url": {"raw": "{{base_url}}/api/v1/reports/classes/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "classes", ":id"], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
-            "description": "Class attendance report (lecturer only). Shows meta, per-student stats (attendance %, eligibility), and session breakdown."
+            "description": "Per-student attendance %, eligibility, and session breakdown. Accessible to owning LECTURER, dept HOD, and SUPER_ADMIN."
+          },
+          "response": []
+        },
+        {
+          "name": "Export Class Report (CSV / PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/classes/:id/export?format=csv", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "classes", ":id", "export"], "query": [{"key": "format", "value": "csv"}], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Exports class attendance report as CSV (?format=csv) or PDF (?format=pdf)."
+          },
+          "response": []
+        },
+        {
+          "name": "Class Exam Eligibility",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/classes/:id/eligibility", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "classes", ":id", "eligibility"], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Lists students' eligibility against the effective attendance threshold (course override or school default)."
+          },
+          "response": []
+        },
+        {
+          "name": "Export Class Eligibility (CSV / PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/classes/:id/eligibility/export?format=pdf", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "classes", ":id", "eligibility", "export"], "query": [{"key": "format", "value": "pdf"}], "variable": [{"key": "id", "value": "", "description": "Class UUID"}]},
+            "description": "Exports exam eligibility list as CSV (?format=csv) or PDF (?format=pdf)."
           },
           "response": []
         },
@@ -632,27 +888,37 @@
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
             "url": {"raw": "{{base_url}}/api/v1/reports/departments/:id", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "departments", ":id"], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
-            "description": "Department report (HOD only). Shows course-level stats and per-lecturer delivery metrics."
+            "description": "Course-level attendance rates and lecturer delivery stats (scheduled vs opened sessions). Accessible to dept HOD and SUPER_ADMIN."
           },
           "response": []
         },
         {
-          "name": "School Report",
+          "name": "Export Department Report (CSV / PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
+            "url": {"raw": "{{base_url}}/api/v1/reports/departments/:id/export?format=csv", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "departments", ":id", "export"], "query": [{"key": "format", "value": "csv"}], "variable": [{"key": "id", "value": "", "description": "Department UUID"}]},
+            "description": "Exports department report as CSV or PDF."
+          },
+          "response": []
+        },
+        {
+          "name": "School Report (Super Admin)",
           "request": {
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
             "url": {"raw": "{{base_url}}/api/v1/reports/school", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "school"]},
-            "description": "School-wide report (Super Admin only). Overview of institution's attendance and department breakdown."
+            "description": "SUPER_ADMIN only. School-wide totals, overall attendance rate, flag/correction counts, and breakdown by faculty & department."
           },
           "response": []
         },
         {
-          "name": "Student Attendance Report",
+          "name": "Export School Report (CSV / PDF)",
           "request": {
             "method": "GET",
             "header": [{"key": "Authorization", "value": "Bearer {{access_token}}"}],
-            "url": {"raw": "{{base_url}}/api/v1/reports/me/attendance", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "me", "attendance"]},
-            "description": "Student views own attendance across all enrolled classes with percentages and eligibility status."
+            "url": {"raw": "{{base_url}}/api/v1/reports/school/export?format=pdf", "host": ["{{base_url}}"], "path": ["api", "v1", "reports", "school", "export"], "query": [{"key": "format", "value": "pdf"}]},
+            "description": "Exports school-wide overview report as CSV or PDF."
           },
           "response": []
         }

@@ -75,3 +75,20 @@ ORDER BY u.last_name ASC, u.first_name ASC;
 SELECT id, role, first_name, last_name, other_names, email, matric_no, is_active, created_at, updated_at
 FROM users
 WHERE matric_no = $1 OR email = $1;
+
+
+-- name: AdminUpdateStudentProfile :one
+INSERT INTO profiles (user_id, faculty_id, department_id, level)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET
+  faculty_id = EXCLUDED.faculty_id,
+  department_id = EXCLUDED.department_id,
+  level = EXCLUDED.level,
+  updated_at = now()
+RETURNING user_id, phone, faculty_id, department_id, level, picture_url, completed_at, created_at, updated_at;
+
+-- name: UpdateUserEnrollmentYear :exec
+UPDATE users
+SET enrollment_year = $2, updated_at = now()
+WHERE id = $1;
