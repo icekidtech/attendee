@@ -408,9 +408,11 @@ func (q *Queries) ListAdmins(ctx context.Context, role UserRole) ([]ListAdminsRo
 const listInvites = `-- name: ListInvites :many
 SELECT
   i.id, i.email, i.role, i.department_id, d.name AS department_name,
-  i.invited_by, i.expires_at, i.accepted_at, i.created_at
+  i.invited_by, i.expires_at, i.accepted_at, i.created_at,
+  au.id AS accepted_user_id
 FROM invites i
 LEFT JOIN departments d ON i.department_id = d.id
+LEFT JOIN users au ON i.accepted_at IS NOT NULL AND lower(au.email::text) = lower(i.email::text)
 WHERE ($1::uuid IS NULL OR i.department_id = $1::uuid)
 ORDER BY i.created_at DESC
 `
@@ -425,6 +427,7 @@ type ListInvitesRow struct {
 	ExpiresAt      time.Time      `json:"expires_at"`
 	AcceptedAt     sql.NullTime   `json:"accepted_at"`
 	CreatedAt      time.Time      `json:"created_at"`
+	AcceptedUserID uuid.NullUUID  `json:"accepted_user_id"`
 }
 
 func (q *Queries) ListInvites(ctx context.Context, departmentID uuid.NullUUID) ([]ListInvitesRow, error) {
@@ -446,6 +449,7 @@ func (q *Queries) ListInvites(ctx context.Context, departmentID uuid.NullUUID) (
 			&i.ExpiresAt,
 			&i.AcceptedAt,
 			&i.CreatedAt,
+			&i.AcceptedUserID,
 		); err != nil {
 			return nil, err
 		}

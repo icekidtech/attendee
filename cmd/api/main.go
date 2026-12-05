@@ -21,13 +21,9 @@ import (
 )
 
 func main() {
-	// Load .env file
-	godotenv.Load()
-
-	// Load configuration
+	_ = godotenv.Load()
 	cfg := config.Load()
 
-	// Initialize logger
 	isDev := cfg.Env == "development"
 	if err := logger.Init(isDev); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to initialize logger: %v\n", err)
@@ -37,7 +33,6 @@ func main() {
 
 	logger.Info("Application starting", "environment", cfg.Env, "port", cfg.Port)
 
-	// Connect to database
 	database, err := db.New(
 		cfg.Database.Host,
 		cfg.Database.Port,
@@ -52,13 +47,11 @@ func main() {
 	defer database.Close()
 	logger.Info("Database connected")
 
-	// Initialize RBAC with default roles and permissions
 	if err := rbac.InitializeRBAC(database); err != nil {
 		logger.Error("Failed to initialize RBAC", "error", err.Error())
 	}
 	logger.Info("RBAC initialized")
 
-	// Parse JWT TTLs
 	accessTokenTTL, err := config.ParseDuration(cfg.JWT.AccessTokenTTL)
 	if err != nil {
 		logger.Fatal("Invalid JWT_ACCESS_TOKEN_TTL", "error", err.Error())
@@ -68,38 +61,22 @@ func main() {
 	if err != nil {
 		logger.Fatal("Invalid JWT_REFRESH_TOKEN_TTL", "error", err.Error())
 	}
-	logger.Debug("JWT tokens configured", "access_ttl", accessTokenTTL.String(), "refresh_ttl", refreshTokenTTL.String())
 
-	// Initialize token manager
 	tokenManager := auth.NewTokenManager(cfg.JWT.Secret, accessTokenTTL, refreshTokenTTL)
-
-	// Create RBAC manager
 	rbacManager := rbac.New(database)
+	emailSender := email.New(cfg.Email.ApiKey, cfg.Email.From)
 
-	// Initialize email sender
-	emailSender := email.New(
-		cfg.Email.ApiKey,
-		cfg.Email.From,
-	)
-
-	// Initialize server
 	app := fiber.New(fiber.Config{
-		AppName: "Attendance System API v1",
+		AppName:      "Attendance System API v1",
+		ErrorHandler: errors.Handler,
 	})
 
-	// Custom error handler
-	app.Use(func(c *fiber.Ctx) error {
-		err := c.Next()
-		if err != nil {
-			return errors.Handler(c, err)
-		}
-		return nil
-	})
+	services := server.SetupRoutes(app, database, tokenManager, rbacManager, emailSender, cfg)
 
-	// Register routes with database, token manager, RBAC, and email sender
-	server.SetupRoutes(app, database, tokenManager, rbacManager, emailSender)
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	defer workerCancel()
+	services.Attendance.StartAutoCloseWorker(workerCtx, cfg.AutoCloseInterval)
 
-	// Start server in a goroutine
 	go func() {
 		addr := fmt.Sprintf(":%s", cfg.Port)
 		logger.Info("Starting server", "address", addr)
@@ -108,12 +85,13 @@ func main() {
 		}
 	}()
 
-	// Graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
 	logger.Info("Shutting down server")
+	workerCancel()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 

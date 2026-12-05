@@ -177,13 +177,19 @@ WHERE id = $1
 RETURNING id, year, semester, start_date, end_date, is_active, created_at, updated_at;
 
 -- name: UpdateStudentLevelsForSessionYear :exec
-UPDATE profiles
-SET level = sqlc.arg(session_year)::int - COALESCE(
-  (SELECT enrollment_year FROM users WHERE users.id = profiles.user_id),
-  EXTRACT(YEAR FROM (SELECT created_at FROM users WHERE users.id = profiles.user_id))::int
-),
-updated_at = now()
-WHERE (SELECT role FROM users WHERE users.id = profiles.user_id) = 'STUDENT';
+UPDATE profiles p
+SET
+  level = LEAST(
+    GREATEST(
+      ((sqlc.arg(session_year)::int - COALESCE(u.enrollment_year, EXTRACT(YEAR FROM u.created_at)::int)) + 1) * 100,
+      100
+    ),
+    COALESCE((SELECT d.years_of_study FROM departments d WHERE d.id = p.department_id), 4) * 100
+  ),
+  updated_at = now()
+FROM users u
+WHERE p.user_id = u.id
+  AND u.role = 'STUDENT';
 
 -- name: DeleteAcademicSession :execrows
 DELETE FROM sessions WHERE id = $1;

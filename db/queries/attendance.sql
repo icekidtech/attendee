@@ -77,6 +77,12 @@ RETURNING seq, id, session_id, student_id, entry_type, status, corrects_id, reas
   actor_id, actor_role, source, device_id, lat, lng, client_timestamp, idempotency_key,
   prev_hash, row_hash, created_at;
 
+-- name: IsLedgerEntryVoided :one
+SELECT EXISTS(
+  SELECT 1 FROM attendance_ledger
+  WHERE corrects_id = $1 AND entry_type = 'VOID'
+);
+
 -- name: GetAttendanceLedgerEntryByID :one
 SELECT
   al.seq, al.id, al.session_id, al.student_id, al.entry_type, al.status, al.corrects_id, al.reason,

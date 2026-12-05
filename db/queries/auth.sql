@@ -122,8 +122,10 @@ WHERE id = $1 AND accepted_at IS NULL;
 -- name: ListInvites :many
 SELECT
   i.id, i.email, i.role, i.department_id, d.name AS department_name,
-  i.invited_by, i.expires_at, i.accepted_at, i.created_at
+  i.invited_by, i.expires_at, i.accepted_at, i.created_at,
+  au.id AS accepted_user_id
 FROM invites i
 LEFT JOIN departments d ON i.department_id = d.id
+LEFT JOIN users au ON i.accepted_at IS NOT NULL AND lower(au.email::text) = lower(i.email::text)
 WHERE (sqlc.narg(department_id)::uuid IS NULL OR i.department_id = sqlc.narg(department_id)::uuid)
 ORDER BY i.created_at DESC;
