@@ -138,8 +138,8 @@ func (s *Service) OpenSession(ctx context.Context, in OpenSessionInput) (*Sessio
 		return nil, errors.DatabaseError("failed to fetch class")
 	}
 
-	if err := s.enforceSessionManageScope(ctx, in.Actor, cls.DepartmentID, cls.LecturerID); err != nil {
-		return nil, err
+	if cls.LecturerID != in.Actor.UserID {
+		return nil, errors.Forbidden("only the class lecturer can open an attendance session")
 	}
 
 	hasOpen, err := s.queries.HasOpenSessionForClass(ctx, in.ClassID)
