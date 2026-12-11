@@ -26,15 +26,23 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Connect to database
-	database, err := db.New(
-		os.Getenv("DB_HOST"),
-		os.Getenv("DB_PORT"),
-		os.Getenv("DB_USER"),
-		os.Getenv("DB_PASSWORD"),
-		os.Getenv("DB_NAME"),
-		os.Getenv("DB_SSLMODE"),
+	// Connect to database (supports DATABASE_URL or DB_* env vars)
+	var (
+		database *db.DB
+		err      error
 	)
+	if dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); dbURL != "" {
+		database, err = db.NewFromURL(dbURL)
+	} else {
+		database, err = db.New(
+			os.Getenv("DB_HOST"),
+			os.Getenv("DB_PORT"),
+			os.Getenv("DB_USER"),
+			os.Getenv("DB_PASSWORD"),
+			os.Getenv("DB_NAME"),
+			os.Getenv("DB_SSLMODE"),
+		)
+	}
 	if err != nil {
 		logger.Fatal("Failed to connect to database", "error", err.Error())
 	}

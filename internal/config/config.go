@@ -14,6 +14,8 @@ type Config struct {
 	Email              EmailConfig
 	SigningSecret      string
 	UploadDir          string
+	MigrationsDir      string
+	AutoMigrate        bool
 	FrontendAdminURL   string
 	FrontendStudentURL string
 	AutoCloseInterval  time.Duration
@@ -22,6 +24,7 @@ type Config struct {
 }
 
 type DatabaseConfig struct {
+	URL      string
 	Host     string
 	Port     string
 	User     string
@@ -69,6 +72,7 @@ func Load() *Config {
 		Port: getEnvDefault("PORT", "8088"),
 		Env:  getEnvDefault("ENV", "development"),
 		Database: DatabaseConfig{
+			URL:      os.Getenv("DATABASE_URL"),
 			Host:     getEnvDefault("DB_HOST", "localhost"),
 			Port:     getEnvDefault("DB_PORT", "5432"),
 			User:     getEnvDefault("DB_USER", "postgres"),
@@ -88,6 +92,8 @@ func Load() *Config {
 		},
 		SigningSecret:      signingSecret,
 		UploadDir:          getEnvDefault("UPLOAD_DIR", "./storage"),
+		MigrationsDir:      getEnvDefault("MIGRATIONS_DIR", "./db/migrations"),
+		AutoMigrate:        GetEnvBool("AUTO_MIGRATE"),
 		FrontendAdminURL:   getEnvDefault("FRONTEND_URL_ADMIN", "http://localhost:3000/admin"),
 		FrontendStudentURL: getEnvDefault("FRONTEND_URL_STUDENT", "http://localhost:3000/student"),
 		AutoCloseInterval:  autoCloseInterval,

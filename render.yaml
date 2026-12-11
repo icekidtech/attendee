@@ -1,0 +1,64 @@
+databases:
+  - name: attendee-db
+    databaseName: attendee
+    user: attendee
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: attendee-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /ready
+    autoDeploy: true
+    # NOTE: On Render Starter+ plans, uncomment the disk block below and set
+    # UPLOAD_DIR=/var/data/uploads so uploaded student photos persist across deploys.
+    # disk:
+    #   name: attendee-uploads
+    #   mountPath: /var/data/uploads
+    #   sizeGB: 1
+    envVars:
+      - key: ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: attendee-db
+          property: connectionString
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: MIGRATIONS_DIR
+        value: /app/db/migrations
+      - key: UPLOAD_DIR
+        value: /app/storage
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SIGNING_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TOKEN_TTL
+        value: 15m
+      - key: JWT_REFRESH_TOKEN_TTL
+        value: 7d
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: SESSION_AUTO_CLOSE_INTERVAL
+        value: 30s
+      - key: CHECKIN_RECONNECT_GRACE_MINS
+        value: "5"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: noreply@attendee.local
+      - key: FRONTEND_URL_ADMIN
+        sync: false
+      - key: FRONTEND_URL_STUDENT
+        sync: false
+      - key: SEED_SUPER_ADMIN_EMAIL
+        sync: false
+      - key: SEED_SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_SUPER_ADMIN_FIRST_NAME
+        value: System
+      - key: SEED_SUPER_ADMIN_LAST_NAME
+        value: Admin

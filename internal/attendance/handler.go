@@ -80,7 +80,7 @@ func (h *Handler) RegisterRoutes(protected fiber.Router, checkInRateLimiter fibe
 	sessions := protected.Group("/sessions")
 	sessions.Get("/:id", rbac.RequirePermission(models.PermissionReadAttendanceSession), h.handleGetSession)
 	sessions.Get("/:id/live", rbac.RequirePermission(models.PermissionReadAttendanceSession), h.handleGetLive)
-	sessions.Post("/:id/close", rbac.RequirePermission(models.PermissionCreateAttendanceSession), h.handleCloseSession)
+	sessions.Post("/:id/close", rbac.RequireAnyPermission(models.PermissionCreateAttendanceSession, models.PermissionCorrectAttendance), h.handleCloseSession)
 
 	if checkInRateLimiter != nil {
 		sessions.Post("/:id/check-in", checkInRateLimiter, rbac.RequirePermission(models.PermissionCheckIn), h.handleCheckIn)

@@ -135,7 +135,7 @@ func InitializeRBAC(database *db.DB) error {
 		models.PermissionCreateCourse, models.PermissionReadCourse, models.PermissionUpdateCourse, models.PermissionDeleteCourse,
 		models.PermissionCreateVenue, models.PermissionReadVenue, models.PermissionUpdateVenue,
 		models.PermissionCreateClass, models.PermissionReadClass, models.PermissionUpdateClass, models.PermissionDeleteClass,
-		models.PermissionCreateAttendanceSession, models.PermissionReadAttendanceSession,
+		models.PermissionReadAttendanceSession,
 		models.PermissionManualMark, models.PermissionSpotCheck,
 		models.PermissionCorrectAttendance, models.PermissionVoidAttendance,
 		models.PermissionInviteLecturer,
